@@ -18,11 +18,11 @@ namespace keyupMusic4
             //timer100ms.Elapsed += (s, e) => ShapeofDreamsIdleClick();
             timer100ms.Start();
 
-            timer1000ms.Elapsed += (s, e) => Every1000ms();
-            timer1000ms.Start();
+            //timer1000ms.Elapsed += (s, e) => Every1000ms();
+            //timer1000ms.Start();
 
-            timer8000ms.Elapsed += (s, e) => Every8000ms();
-            timer8000ms.Start();
+            //timer8000ms.Elapsed += (s, e) => Every8000ms();
+            //timer8000ms.Start();
 
         }
 

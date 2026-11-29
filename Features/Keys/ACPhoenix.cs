@@ -12,7 +12,7 @@ namespace keyupMusic4
             if (is_alt() && is_down(Keys.Tab)) return;
             if (ProcessName != ACPhoenix) return;
             string nothing = "1834.1103";
-            string nothing2 = screenWidth2 + "." + screenHeight2;
+            string nothing2 = "";// screenWidth2 + "." + screenHeight2;
             string nothing4 = "1284.640";
             handling_keys = e.key;
             isMouseStopped = true;

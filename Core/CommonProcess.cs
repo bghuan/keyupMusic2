@@ -63,6 +63,7 @@ namespace keyupMusic4
         public const string Glass2 = "Illusions";
         public const string Glass3 = "Glass Masquerade 3";
         public const string steam = "steamwebhelper";
+        public const string steam2 = "steam";
         public const string Human = "Human";
         public const string ItTakesTwo = "ItTakesTwo";
         public const string Ghostrunner2 = "Ghostrunner2-Win64-Shipping";
@@ -253,7 +254,7 @@ namespace keyupMusic4
         }
         public static bool is_steam_game()
         {
-            return ProcessPath != null && ProcessPath.Contains("steam") && ProcessName != steam;
+            return ProcessPath != null && ProcessPath.Contains(steam2) && ProcessName != steam;
         }
 
         public static ConcurrentDictionary<IntPtr, ProcessWrapper> ProcessMap = new ConcurrentDictionary<IntPtr, ProcessWrapper>();
@@ -560,11 +561,139 @@ namespace keyupMusic4
                 }
             }
         }
+        /// <summary>
+        /// 关闭当前前台窗口，并把前台交给 z 序里紧挨着的下一个用户窗口。
+        /// 不做这一步时，窗口一销毁 Windows 会把前台丢给桌面（Progman），
+        /// 按下关闭键就会"跳回桌面"而不是回到背后的那个程序。
+        /// </summary>
         public static void CloseProcess()
         {
             if (ProcessName == Common.mhtab) return;
             IntPtr hwnd = Native.GetForegroundWindow();
+            if (hwnd == IntPtr.Zero) return;
+            if (IsDesktopClassWindow(hwnd)) return;   // 前台本来就是桌面，没有可关闭的程序
+
+            // 必须趁窗口还活着时算好接手的窗口，销毁之后就找不到它了
+            IntPtr next = FindNextForegroundWindow(hwnd);
+
+            // 先切到下一个窗口，再关闭当前窗口：
+            // 这样关闭动作发生在一个已失去前台的窗口上，桌面不会被拉到最前面
+            if (next != IntPtr.Zero) ActivateWindow(next);
+
             PostMessage(hwnd, (uint)WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+
+            if (next == IntPtr.Zero) return;
+
+            // 有些程序（Chromium / Electron 系）在关闭过程中会自己抢前台，
+            // 稍后再补一次；只在"前台还是桌面/已关闭窗口"时才动手，避免干扰用户接下来的操作
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                System.Threading.Thread.Sleep(150);
+                try
+                {
+                    IntPtr fgNow = Native.GetForegroundWindow();
+                    if (fgNow == next) return;
+                    if (fgNow == IntPtr.Zero || fgNow == hwnd || IsDesktopClassWindow(fgNow))
+                        ActivateWindow(next);
+                }
+                catch { }
+            });
+        }
+
+        /// <summary>沿 z 序往下找第一个能接前台的窗口。先按有标题的窗口找，找不到再放宽条件。</summary>
+        public static IntPtr FindNextForegroundWindow(IntPtr from)
+        {
+            uint selfPid = (uint)Process.GetCurrentProcess().Id;
+
+            IntPtr h = Native.GetWindow(from, Native.GW_HWNDNEXT);
+            while (h != IntPtr.Zero)
+            {
+                if (IsSwitchTarget(h, selfPid, true)) return h;
+                h = Native.GetWindow(h, Native.GW_HWNDNEXT);
+            }
+
+            h = Native.GetWindow(from, Native.GW_HWNDNEXT);
+            while (h != IntPtr.Zero)
+            {
+                if (IsSwitchTarget(h, selfPid, false)) return h;
+                h = Native.GetWindow(h, Native.GW_HWNDNEXT);
+            }
+            return IntPtr.Zero;
+        }
+
+        private static bool IsSwitchTarget(IntPtr hWnd, uint selfPid, bool requireTitle)
+        {
+            if (hWnd == IntPtr.Zero || !Native.IsWindow(hWnd)) return false;
+            if (!Native.IsWindowVisible(hWnd)) return false;
+            if (Native.IsIconic(hWnd)) return false;          // 最小化的窗口不接前台
+            if (IsDesktopClassWindow(hWnd)) return false;     // 桌面 / 任务栏 / 开始菜单
+
+            uint pid;
+            Native.GetWindowThreadProcessId(hWnd, out pid);
+            if (pid == selfPid) return false;                 // 本程序的窗体（含微亮键盘窗）
+
+            int ex = Native.GetWindowLong(hWnd, Native.GWL_EXSTYLE);
+            if ((ex & Native.WS_EX_TOOLWINDOW) != 0) return false;   // 工具窗不进 Alt+Tab
+            if ((ex & Native.WS_EX_NOACTIVATE) != 0) return false;   // 不可激活的浮层
+
+            if (requireTitle && Native.GetWindowTextLength(hWnd) == 0) return false;
+
+            if (!requireTitle)
+            {
+                // 放宽时也别捡到那些一两百像素的小浮窗
+                var r = new RECT();
+                if (!Native.GetWindowRect(hWnd, out r)) return false;
+                if (r.Right - r.Left < 200 || r.Bottom - r.Top < 120) return false;
+            }
+            return true;
+        }
+
+        private static readonly string[] DesktopWindowClasses =
+        {
+            "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd",
+            "WindowsShell.Manifestation", "TaskListThumbnailWnd", "DV2ControlHost"
+        };
+
+        private static bool IsDesktopClassWindow(IntPtr hWnd)
+        {
+            if (hWnd == IntPtr.Zero) return false;
+            var sb = new StringBuilder(256);
+            if (Native.GetClassName(hWnd, sb, sb.Capacity) == 0) return false;
+            string cls = sb.ToString();
+            foreach (var c in DesktopWindowClasses)
+                if (string.Equals(cls, c, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        /// <summary>把窗口切到前台。后台进程直接调 SetForegroundWindow 会被前台锁拒绝，附加到当前前台线程再试。</summary>
+        public static bool ActivateWindow(IntPtr hWnd)
+        {
+            if (hWnd == IntPtr.Zero || !Native.IsWindow(hWnd)) return false;
+
+            if (Native.IsIconic(hWnd)) Native.ShowWindow(hWnd, SW.SW_RESTORE);
+            if (Native.SetForegroundWindow(hWnd)) return true;
+
+            IntPtr fg = Native.GetForegroundWindow();
+            uint fgPid;
+            uint fgThread = Native.GetWindowThreadProcessId(fg, out fgPid);
+            uint curThread = Native.GetCurrentThreadId();
+
+            bool attached = false;
+            if (fgThread != 0 && fgThread != curThread)
+                attached = Native.AttachThreadInput(curThread, fgThread, true);
+            try
+            {
+                Native.ShowWindow(hWnd, SW.SW_RESTORE);
+                Native.SetForegroundWindow(hWnd);
+                Native.SetFocus(hWnd);
+                if (Native.GetForegroundWindow() != hWnd)
+                    Native.SwitchToThisWindow(hWnd, true);   // 兜底
+            }
+            finally
+            {
+                if (attached) Native.AttachThreadInput(curThread, fgThread, false);
+            }
+            return Native.GetForegroundWindow() == hWnd;
         }
         public static string GetWindowTitle()
         {
@@ -605,21 +734,38 @@ namespace keyupMusic4
 
         public static void bland_title()
         {
-            SetWindowTitle3(Common.devenv);
-            SetWindowTitle3(Common.VSCode);
-            SetWindowTitle2(Common.chrome);
-            SetWindowTitle(Common.PowerToysCropAndLock, "");
+            //SetWindowTitle3(Common.devenv);
+            //SetWindowTitle3(Common.VSCode);
+            //SetWindowTitle2(Common.chrome);
+            //SetWindowTitle(Common.PowerToysCropAndLock, "");
         }
         public static bool IsDesktopFocused()
         {
             if (ProcessName != explorer) return false;
-            string classNameStr = processWrapper?.classname;
-            var title = GetPointTitle();
-            var istitle = title == FolderView || Position.Y == screenHeight1;
-            var aa = classNameStr == "Progman" || classNameStr == "WorkerW";
-            if ((classNameStr == "Shell_TrayWnd" || classNameStr == "CabinetWClass") && istitle) aa = true;
-            aa = aa && istitle;
-            return aa;
+            try
+            {
+                IntPtr fg = GetForegroundWindow();
+                if (fg == IntPtr.Zero) return false;
+
+                // 以「前台窗口的顶层根窗口」判定：
+                // 桌面（含图标视图 SysListView32 / SHELLDLL_DefView、壁纸层）的根是 Progman 或 WorkerW；
+                // 资源管理器文件夹窗口的根是 CabinetWClass，任务栏是 Shell_TrayWnd —— 都不算桌面。
+                IntPtr root = GetAncestor(fg, GA_ROOT);
+                if (root == IntPtr.Zero) root = fg;
+
+                StringBuilder cls = new StringBuilder(256);
+                GetClassName(root, cls, cls.Capacity);
+                string rootClass = cls.ToString();
+
+                if (rootClass == "Progman" || rootClass == "WorkerW") return true;
+
+                // 任务栏「显示桌面」按钮的边界场景：前台是任务栏且鼠标贴屏幕最底
+                return rootClass == "Shell_TrayWnd" && Position.Y == screenHeight1;
+            }
+            catch
+            {
+                return false;
+            }
         }
         public static bool is_lizhi => (ProcessTitle.Contains("荔枝") && !ProcessTitle.Contains("分类"));
         public static bool is_tran_powertoy = false;

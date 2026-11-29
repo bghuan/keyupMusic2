@@ -10,6 +10,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
@@ -21,7 +22,7 @@ using static keyupMusic4.Simulate;
 namespace keyupMusic4
 {
     /// <summary>右键按住移动画线（单例，由 Huan.startListen 注册到 MouseEvent）。</summary>
-    public class ScreenLineDrawer : IDisposable
+    public partial class ScreenLineDrawer : IDisposable
     {
         private readonly OverlayCanvas _canvas = new OverlayCanvas();
         private readonly List<Point> _points = new List<Point>(1024);
@@ -37,6 +38,9 @@ namespace keyupMusic4
         private bool _captured;      // 已吞下右键 DOWN，等待 UP 结算
         private bool _gesture;       // 已越过起始阈值，画线手势成立
 
+        // 画线手势的锁：点集 / 捕获账本 / 画布的读写都在它下面串行（钩子线程与各定时器共用）
+        private readonly object _gestureLock = new object();
+
         /// <summary>
         /// 是否接管右键：true=吞掉右键按下/抬起（画线时不弹右键菜单、不拖拽、不选中）；
         /// false=只观察不拦截（右键菜单与拖拽保持原样，画线同时显示）。
@@ -49,6 +53,16 @@ namespace keyupMusic4
         /// 或需要右键拖拽的程序。配置项 Mouse.rightGestureExclude，默认空。
         /// </summary>
         public string ExcludeProcesses { get; set; } = "";
+
+        /// <summary>
+        /// 任务栏右键“只关窗口、不结束进程”的进程名单（逗号分隔，默认 cloudmusic）。
+        /// 这类程序（如网易云音乐）关窗后会缩回托盘继续播放，强杀会丢状态，改为投递 WM_CLOSE 走它自己的关闭流程。
+        /// 配置项 Mouse.taskbarCloseGraceful。
+        /// </summary>
+        public string GracefulCloseProcesses { get; set; } = "cloudmusic";
+
+        /// <summary>本次右键按下时的屏幕坐标（供长按右键判断“按下后是否移动过”）。</summary>
+        public Point RightDownPoint => _downPoint;
 
         private static ScreenLineDrawer _instance;
         private static readonly object _lock = new object();
@@ -105,6 +119,7 @@ namespace keyupMusic4
         {
             CaptureRight = LoadCfgInt("Mouse.rightGestureCapture", 1) == 1;
             ExcludeProcesses = LoadCfgStr("Mouse.rightGestureExclude", "");
+            GracefulCloseProcesses = LoadCfgStr("Mouse.taskbarCloseGraceful", "cloudmusic");
             if (!_canvas.Started) _canvas.Start();
         }
 
@@ -125,14 +140,23 @@ namespace keyupMusic4
         /// <summary>键盘鼠标钩子分发入口（注册到 KeyboardMouseHook.MouseEvent）。</summary>
         public void MouseHookProc(KeyboardMouseHook.MouseEventArgs e)
         {
+            // F3+Z 框选进行中不参与右键画线：右键在框选里是"取消"，否则会顺手画一条线/触发手势
+            if (is_steam_game()) return;
+            if (CropRegionSelector.IsSelecting) return;
+
+            if (is_down(LButton) || is_down(LControlKey)) return;
             var p = new Point(e.X, e.Y);
             try
             {
-                switch (e.Msg)
+                // 一把锁把点集/捕获账本/画布的读写串行：钩子线程与手势图示的定时器不能同时改状态或同画一帧
+                lock (_gestureLock)
                 {
-                    case MouseMsg.click_r: OnRightDown(p, e); break;
-                    case MouseMsg.move: OnMouseMove(p, e); break;
-                    case MouseMsg.click_r_up: OnRightUp(p, e); break;
+                    switch (e.Msg)
+                    {
+                        case MouseMsg.click_r: OnRightDown(p, e); break;
+                        case MouseMsg.move: OnMouseMove(p, e); break;
+                        case MouseMsg.click_r_up: OnRightUp(p, e); break;
+                    }
                 }
             }
             catch
@@ -167,6 +191,12 @@ namespace keyupMusic4
             // 真实按键状态不会再置位（DOWN 被拦在输入队列之前），必须同步登记虚拟键状态，
             // 否则所有依赖 is_down_vir(Keys.RButton) 的功能（如 VS 里“右键按住+左键=F12”）会失效。
             VirKeyState(MouseMsg.click_r);
+
+            // 屏幕边缘起手 = 边缘手势（右边缘竖向调音量 / 上边缘横向调亮度），全程不画线
+            EdgeBegin(p);
+
+            // 原地不动长按：识别为 Hold 手势（规则页 gesture 填 Hold 即可绑定动作）
+            StartNoMoveHoldTimer();
         }
 
         private void OnMouseMove(Point p, KeyboardMouseHook.MouseEventArgs e)
@@ -176,13 +206,21 @@ namespace keyupMusic4
             // 放行还能保证系统光标照常移动、其它基于 move 的功能不受影响。
             if (_captured)
             {
+                // 长按（Hold）一旦触发就独占本次右键：后续移动不再画线、不再起边缘手势、
+                // 也不再参与任何其它判定，直到这次右键抬起
+                if (_noMoveFired) return;
+
+                if (EdgeMove(p)) return;   // 边缘手势：按距离调音量/亮度，不画线、不参与手势判定
+
                 if (!_gesture)
                 {
                     if (Distance(_downPoint, p) < MinMoveToStart) return; // 未过阈值：不算手势
+                    StopNoMoveHoldTimer();   // 动过了，不再算“原地长按”
                     _gesture = true; // 手势成立（首段从按下点画起，视觉连续）
                 }
                 else
                 {
+                    if (_points.Count == 0) _points.Add(_downPoint);   // 兜底：点集被清过也能续画
                     var lastG = _points[_points.Count - 1];
                     if (lastG == p) return;
                 }
@@ -211,6 +249,7 @@ namespace keyupMusic4
                 if (!_drawing) return;
                 _drawing = false;
                 AnalyzeAndShow(false);   // 观察模式：只识别不执行，避免正常右键拖拽被误触发
+                AltTabChain.CommitIfActive();   // 不是画线手势 → 结束“连续右滑切换窗口”
                 return;
             }
 
@@ -220,25 +259,127 @@ namespace keyupMusic4
             // 注销虚拟右键状态（与 DOWN 时的 VirKeyState(click_r) 成对）
             VirKeyState(MouseMsg.click_r_up);
 
+            StopNoMoveHoldTimer();
+
+            // 边缘手势已实际调节音量/亮度：吞掉抬起，不补发右键（否则边缘会弹右键菜单）
+            if (EdgeEnd())
+            {
+                AltTabChain.CommitIfActive();
+                TryClearCanvas();
+                ResetCapture();
+                return;
+            }
+
+            // 原地长按已触发 → 优先级最高：吞掉抬起，不再走任何其它分支
+            bool holdFired = _noMoveFired;
             bool gesture = _gesture;
 
             // 把手势最后一个点补上松开时的坐标，让路径完整
             if (gesture && _points.Count > 0 && _points[_points.Count - 1] != p)
                 _points.Add(p);
 
-            if (gesture)
+            if (holdFired)
             {
-                // 手势成立：不补发点击（右键菜单不弹出），执行方向动作并清画布
+                // 原地长按（Hold）已经触发：本次右键到此为止——不补发右键点击、不判任务栏强关、
+                // 不起手势动作；画布上的同心圆留给图示定时器清，免得图标刚画就被抹掉
+                AltTabChain.CommitIfActive();
+            }
+            else if (gesture)
+            {
+                // 手势成立优先结算：不补发点击（右键菜单不弹出），识别 + 出图示 + 执行方向动作。
+                // 放在 long_press_rbutton 之前——那个标志只用来抑制“点击类”行为（长按右键锁光标），
+                // 而画过线的手势必须一律走识别，否则长按标志一残留就会把整条手势吞掉（既无图示也无动作）。
                 AnalyzeAndShow(true);
+            }
+            else if (LongPressClass.long_press_rbutton)
+            {
+                TryClearCanvas();
+            }
+            else if (TryTaskbarForceClose(e))
+            {
+                // 任务栏图标上原地右键点击：已强制结束该程序，本次右键不再补发（不弹任务栏菜单）
+                AltTabChain.CommitIfActive();
+                TryClearCanvas();
             }
             else
             {
                 // 未构成手势 = 用户只是普通右键点击 → 补发一次完整 DOWN+UP，还原原右键点击/菜单
+                // 非画线动作 → 结束“连续右滑切换窗口”，松开 Alt
+                AltTabChain.CommitIfActive();
                 ReplayRightClick();
                 TryClearCanvas();
             }
 
             ResetCapture();
+        }
+
+
+
+        /// <summary>进程名是否在“只关窗口、不结束进程”名单内（逗号分隔、大小写不敏感）。</summary>
+        private bool IsGracefulCloseProcess(string name)
+        {
+            if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(GracefulCloseProcesses)) return false;
+            foreach (var item in GracefulCloseProcesses.Split(','))
+            {
+                var t = item.Trim();
+                if (t.Length > 0 && string.Equals(t, name, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>只关闭窗口、不结束进程：优先关标题匹配到的那个窗口，兜底关进程主窗口。</summary>
+        private static bool CloseWindowOnly(IntPtr targetHwnd, Process proc)
+        {
+            try
+            {
+                if (targetHwnd != IntPtr.Zero && Native.IsWindowVisible(targetHwnd))
+                {
+                    Native.PostMessage(targetHwnd, (uint)Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                    return true;
+                }
+                IntPtr main = proc.MainWindowHandle;
+                if (main != IntPtr.Zero)
+                {
+                    Native.PostMessage(main, (uint)Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        /// <summary>按窗口标题查找所属进程 pid（并带出匹配到的窗口）：标题完全相同，或窗口标题以提示标题开头（兼容提示被截断）。</summary>
+        private static int FindPidByWindowTitle(string title, out IntPtr hwnd)
+        {
+            hwnd = IntPtr.Zero;
+            IntPtr found = IntPtr.Zero;
+            try
+            {
+                Native.EnumWindows((hWnd, lParam) =>
+                {
+                    try
+                    {
+                        string t = GetWindowTitle(hWnd);
+                        if (string.IsNullOrEmpty(t)) return true;
+                        if (t == title || (title.Length >= 4 && t.StartsWith(title, StringComparison.Ordinal)))
+                        {
+                            found = hWnd;
+                            return false;
+                        }
+                    }
+                    catch { }
+                    return true;
+                }, IntPtr.Zero);
+
+                if (found == IntPtr.Zero) return 0;
+                hwnd = found;
+                Native.GetWindowThreadProcessId(found, out uint pid);
+                return (int)pid;
+            }
+            catch
+            {
+                return 0;
+            }
         }
 
         /// <summary>
@@ -272,69 +413,43 @@ namespace keyupMusic4
             _gesture = false;
             _drawing = false;
             _points.Clear();
+            StopNoMoveHoldTimer();
+            _noMoveFired = false;
+            _edgeZone = EdgeZone.None;
+            _edgeStepsApplied = 0;
+            _edgeMoved = false;
         }
 
-        /// <summary>手势分析（清空点集前）+ 状态栏提示 + 清画布；executeAction=true 时按方向执行对应动作。</summary>
+        /// <summary>
+        /// 手势分析（清空点集前）+ 状态栏提示 + 清画布。
+        /// executeAction=true 时按手势名执行动作：一段→"Up"/"Down"/"Left"/"Right"，
+        /// 两段→"UpDown" 这类组合名，都先查规则；乱画/圆圈不执行。
+        /// </summary>
         private void AnalyzeAndShow(bool executeAction)
         {
-            string gestureText = "";
-            LineGestureAnalyzer.Direction dir = LineGestureAnalyzer.Direction.None;
-            bool circle = false;
-            try
-            {
-                dir = LineGestureAnalyzer.GetDirection(_points);
-                circle = LineGestureAnalyzer.IsClosedCircle(_points);
-                if (circle) gestureText = "手势：闭环圆圈";
-                else if (dir != LineGestureAnalyzer.Direction.None)
-                    gestureText = "手势：" + LineGestureAnalyzer.DirectionText(dir);
-            }
+            LineGesturePattern.Result pattern = null;
+            try { pattern = LineGesturePattern.Analyze(_points); }
             catch { }
 
             _points.Clear();
 
             Common.LabelTick = 1;
             Common.LabelTicking = true;
-            if (gestureText != "")
-                huan?.Invoke2(() => huan.label1.Text = gestureText);
+            if (pattern != null && pattern.HasFeedback)
+                huan?.Invoke2(() => huan.label1.Text = pattern.Text);
 
             TryClearCanvas();
 
-            // 只在接管模式下、方向明确且不是闭环圆圈时执行动作（观察模式/圆圈一律不动作，防误触）
-            if (executeAction && !circle && dir != LineGestureAnalyzer.Direction.None)
-                ExecuteGestureAction(dir);
+            // 屏幕正中显示当前手势图示（方向箭头 / 两折折线 / 长按同心圆 / 乱画的叉），0.7 秒后自动消失
+            ShowGestureIcon(pattern);
+
+            // 只在接管模式下、识别成立且不是闭环圆圈时执行动作（观察模式/圆圈/乱画一律不动作）
+            if (executeAction && pattern != null && pattern.Recognized)
+                ExecuteGestureAction(pattern.Name);
         }
 
-        /// <summary>
-        /// 画线方向动作：右=Alt+Tab、左=Shift+Alt+Tab、下=Win+D、上=F11。
-        /// 放到工作线程执行：按键模拟内部有 Sleep，低级钩子回调里长时间阻塞会被系统摘钩子。
-        /// </summary>
-        private void ExecuteGestureAction(LineGestureAnalyzer.Direction dir)
-        {
-            Task.Run(() =>
-            {
-                try
-                {
-                    switch (dir)
-                    {
-                        case LineGestureAnalyzer.Direction.Right:
-                            altab();                    // Alt+Tab：切换下一个窗口
-                            break;
-                        case LineGestureAnalyzer.Direction.Left:
-                            altshiftab();               // Shift+Alt+Tab：切换上一个窗口
-                            break;
-                        case LineGestureAnalyzer.Direction.Down:
-                            press([LWin, Keys.D]);      // Win+D：显示/恢复桌面
-                            break;
-                        case LineGestureAnalyzer.Direction.Up:
-                            press(Keys.F11);            // F11：全屏切换
-                            break;
-                    }
-                }
-                catch { }
-            });
-        }
 
-        /// <summary>整条路径重绘（原有实现，抽出来给观察态与接管态共用）。</summary>
+        /// <summary>整条路径重绘；接管态顺手在光标旁画一个实时手势图示。</summary>
         private void Redraw()
         {
             try
@@ -342,6 +457,11 @@ namespace keyupMusic4
                 if (_points.Count == 0 || !_canvas.Started) return;
                 var g = _canvas.BeginDraw();
                 g.Clear(Color.Transparent);
+
+                // 画的过程中跟着光标实时显示当前手势（先画图标，轨迹盖在上面）
+                if (_drawing && _points.Count >= 2)
+                    DrawLiveGesture(g);
+
                 if (_points.Count >= 2)
                 {
                     using (var path = new GraphicsPath())

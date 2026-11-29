@@ -34,6 +34,28 @@ namespace keyupMusic4
             CleanVirMouseState();
         }
 
+        public static void QuickMaxMin()
+        {
+            // 已最大化 → Win+Down 还原；未最大化 → Win+Up 最大化
+            if (IsForegroundMaximized())
+                press([LWin, Keys.Down]);
+            else
+                press([LWin, Keys.Up]);
+        }
+
+        /// <summary>当前前台窗口是否已是最大化状态（Win+Up 的放大结果）。取不到窗口时按未最大化处理。</summary>
+        private static bool IsForegroundMaximized()
+        {
+            try
+            {
+                IntPtr hwnd = Native.GetForegroundWindow();
+                return hwnd != IntPtr.Zero && Native.IsZoomed(hwnd);
+            }
+            catch
+            {
+                return false;
+            }
+        }
         static string proc_info = "";
         public static string process_and_log(string key = "")
         {

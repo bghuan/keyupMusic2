@@ -40,3 +40,12 @@ keyupMusic4.sln / keyupMusic4.csproj
 | `Socket.port` | `13000` | Socket 服务端口 |
 | `Listen.modelDir` | `ncnn` | 语音识别模型目录 |
 | `Screen.designWidth` / `Screen.designHeight` | `2560` / `1440` | 坐标适配的设计分辨率 |
+
+## 功能来源与致谢
+
+下面功能参考来源：
+
+| 功能 | 来源项目 | 许可证 | 本项目中的落点 |
+| --- | --- | --- | --- |
+| 窗口裁剪与缩略镜像（CropAndLock 的 Thumbnail 模式：框选目标窗口的一块区域，弹出实时镜像窗，可置顶、可缩放） | [microsoft/PowerToys](https://github.com/microsoft/PowerToys) 的 `CropAndLock` 模块 | MIT | `Features/Crop/`（`CropRegionSelector.cs`、`ThumbnailCrop.cs`、`ThumbnailCropWindow.cs`、`CropNative.cs`） |
+| 鼠标手势（按住右键画线、方向判定、屏幕轨迹绘制） | [yingDev/WGestures](https://github.com/yingDev/WGestures) | GPL-2.0 | `Features/Mouse/ScreenLineDrawer.cs`、`ScreenLineFunc.cs`、`LineGestureAnalyzer.cs` |

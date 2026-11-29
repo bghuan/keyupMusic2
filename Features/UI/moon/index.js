@@ -5,7 +5,8 @@ var ctx2 = canvas2.getContext('2d')
 const canvas3 = document.getElementById('myCanvas2');
 var ctx3 = canvas3.getContext('2d')
 
-let size = 1 // 3
+// let size = 1 // 3
+let size = 1
 let diff = 60;
 let radius = 60 * 3;
 let radius2 = 60 * 3 + 30;
@@ -147,8 +148,9 @@ function drawTime() {
     ctx3.fillText(timeString, bigTextX, bigTextY); // 绘制时间
 
     const dateString = formatDateToDay(timeNow); // 日期格式化函数（原逻辑保留）
-    let smallFontSize = 8 * size; // 小字（日期）字号（原逻辑保留，约 11px）
-    if (smallFontSize < 3) return
+    // let smallFontSize = 8 * size; // 小字（日期）字号（原逻辑保留，约 11px）
+    // if (smallFontSize < 3) return   
+    let smallFontSize = 22 * size; // 小字（日期）字号（原逻辑保留，约 11px）
 
     ctx3.font = `${smallFontSize}px Arial`;
     ctx3.textAlign = 'center'; // 水平居中（与大字保持一致，确保左右对齐）
@@ -156,7 +158,8 @@ function drawTime() {
     ctx3.fillStyle = get_fill2(true).replace('0.8', '1'); // 原颜色逻辑保留
 
     const spacing = -4; // 大字与小字之间的间距（可根据需求修改，如 3px/6px）
-    const smallTextX = bigTextX + 32; // 水平位置与大字完全一致（确保左右对齐）
+    // const smallTextX = bigTextX + 32; // 水平位置与大字完全一致（确保左右对齐）
+    const smallTextX = bigTextX + 5; // 水平位置与大字完全一致（确保左右对齐）
     const smallTextY = bigTextY + (bigFontSize / 2) + spacing;
 
     ctx3.fillText(dateString, smallTextX, smallTextY);

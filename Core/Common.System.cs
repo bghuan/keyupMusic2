@@ -16,7 +16,6 @@ namespace keyupMusic4
 {
     public partial class Common
     {
-        public static bool RunProcess(string str, string arg = "", bool waitForExit = false) { return ProcessRun(str, arg, waitForExit); }
         public static bool ProcessRun(string str, string arg = "", bool waitForExit = false)
         {
             Process process = null;
@@ -76,9 +75,47 @@ namespace keyupMusic4
             press([Keys.LControlKey, Keys.F2]);
 
         }
-        // 已禁用（基线行为：原实现被 return 截断，现为空实现；恢复功能可从 git 历史取回原实现）
+        // 让系统真正进入睡眠（本机支持 S3）
+        [DllImport("powrprof.dll", SetLastError = true)]
+        private static extern bool SetSuspendState(bool hibernate, bool forceCritical, bool disableWakeEvent);
+
+        // 原来这里是空实现（被 return 截断后一直没恢复），长按 F9 只会收起界面、并不会让系统睡眠。
+        // hibernate=false 走睡眠；forceCritical=false 才不会因为“休眠已开启”而变成休眠。
         public static void system_hard_sleep()
         {
+            try
+            {
+                Log.log("system_hard_sleep: SetSuspendState(hibernate=false)");
+                var start = DateTime.Now;
+                bool ok = SetSuspendState(false, false, false);
+                int elapsed = (int)(DateTime.Now - start).TotalMilliseconds;
+
+                if (!ok)
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    Log.log("system_hard_sleep: SetSuspendState 返回失败 err=" + err);
+                    // 退路：策略/权限挡住时交给 powercfg 自己睡
+                    Process.Start(new ProcessStartInfo("rundll32.exe", "powrprof.dll,SetSuspendState 0,0,0")
+                    {
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    });
+                }
+                else if (elapsed < 300)
+                {
+                    // 瞬间返回说明根本没睡下去：多半有程序在阻止睡眠（powercfg /requests 可查）
+                    Log.log("system_hard_sleep: 调用 " + elapsed + "ms 就返回了，系统没有真的进入睡眠");
+                }
+                else
+                {
+                    // 这行是醒来之后才写进去的，日志里出现它就代表真的睡过一次
+                    Log.log("system_hard_sleep: 已从睡眠恢复（睡眠时长 " + elapsed + "ms）");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.log("system_hard_sleep 异常: " + ex.Message);
+            }
         }
 
 
@@ -119,7 +156,7 @@ namespace keyupMusic4
 
         public static void HideSomething()
         {
-            SetDesktopToBlack();
+            //SetDesktopToBlack();
             HideProcess(PowerToysCropAndLock);
             HideProcess(chrome);
         }

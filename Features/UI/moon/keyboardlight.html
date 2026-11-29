@@ -7,38 +7,67 @@
     <style>
         html,
         body {
-            background: 'transparent' !important;
+            background: transparent !important;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            height: 100%;
         }
 
+        /*
+        窗口是 2560x1100、位置 (0,360)，屏幕 2560x1440 时窗口底部超出 20px。
+        这里把键盘整体贴底居中：宽度按窗口宽等比缩放，底部留 70px 避开任务栏。
+        */
+        body {
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+            padding-bottom: 70px;
+            box-sizing: border-box;
+        }
+
+        /*
+        尺寸来自实拍键盘（75% 配列 + 旋钮）：
+        - 标准键距 1u，照片实测 1u ≈ 226px、行距 ≈ 225px，键帽近似正方形
+        - 这里 1u = 112px，键缝 6px（pitch 118px），6 行键区整体 1882 x 702px
+        */
         .keyboard {
             display: flex;
             flex-direction: column;
-            gap: 12px;
-            /* 原8px*2 */
+            gap: 6px;
             background: transparent;
         }
 
         .row {
             display: flex;
-            gap: 8px;
-            /* 原6px*2 */
+            gap: 6px;
+            align-items: flex-start;
         }
 
         .key {
             width: 112px;
-            /* 原44px*2 */
-            height: 98px;
-            /* 原44px*2 */
+            height: 112px;
+            box-sizing: border-box;
+            flex: 0 0 auto;
             border: 1px solid transparent;
-            border-radius: 6px;
+            border-radius: 8px;
             display: flex;
             align-items: center;
             justify-content: center;
-            background: 'transparent';
-            font-size: 36px;
-            transition: background 0.5s cubic-bezier(0, 1, .88, 1),
-                color 0.9s cubic-bezier(0, 1, .88, 1);
+            background: transparent;
+            font-size: 30px;
+            font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+            /* 默认方向 = 熄灭：底色和文字约 1 秒淡出，微亮消失得更柔和 */
+            transition: background 1s cubic-bezier(.25, .1, .25, 1),
+                color 1s cubic-bezier(.25, .1, .25, 1);
             color: transparent;
+        }
+
+        /* 临时全亮：整块键盘轮廓可见（由 FORCE_ALL_VISIBLE 开关驱动） */
+        .key.vis {
+            background: rgba(96, 164, 182, 0.34);
+            border-color: rgba(146, 214, 232, 0.55);
+            color: #f2fbff;
         }
 
         .key.active {
@@ -46,12 +75,15 @@
             color: #fff;
             opacity: 1;
             pointer-events: auto;
+            /* 点亮方向仍要"立刻亮"，只让熄灭走 .key 的慢过渡 */
+            transition: background .05s linear, color .05s linear;
         }
 
         .key.neighbor {
-            background: rgba(34, 34, 34, 0.1);
-            color: #ddd;
-            transition: background 0.9s cubic-bezier(.25, .1, .25, .6),
+            background: rgba(96, 164, 182, 0.22);
+            /* border-color: rgba(146, 214, 232, 0.4); */
+            color: #d8f1fa;
+            transition: background 1.9s cubic-bezier(.25, .1, .25, .6),
                 color 1.5s cubic-bezier(.25, .1, .25, .6);
         }
 
@@ -59,77 +91,146 @@
             opacity: 0;
         }
 
-        .key.wide {
-            width: 220px;
-            /* 原94px*2 */
-        }
+        /* ---- 宽键：宽度 = u * 118px - 6px ---- */
+        .key.u15 { width: 171px; }   /* Tab / \ 1.5u */
+        .key.u175 { width: 201px; }  /* Caps 1.75u */
+        .key.u2 { width: 230px; }    /* Backspace 2u */
+        .key.u225 { width: 260px; }  /* Enter 2.25u */
+        .key.u125 { width: 142px; }  /* 底排 Ctrl/Win/Alt/Fn 1.25u */
+        .key.space { width: 643px; } /* 空格 5.5u */
 
-        .key.wider {
-            width: 280px;
-            /* 原120px*2 */
-        }
-
-        .key.widerr {
-            width: 340px;
-            /* 原120px*2 */
-        }
-
+        /* F 区留白：照片里 Esc→F1 的空隙约 0.3u */
         .spacer {
-            width: 10px;
-            /* 原44px*2 */
+            height: 112px;
+            flex: 0 0 auto;
         }
+        .spacer.third { width: 29px; }
 
-        .space {
-            width: 700px;
-            /* 原44px*2 */
+        /* 右上角媒体旋钮：左旋降音量 / 右旋升音量 / 按下播放暂停
+           旋钮上有一圈音量进度（0-100），操作时高亮发光 */
+        .knob {
+            width: 112px;
+            height: 112px;
+            flex: 0 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
         }
+        .knob .disc {
+            position: relative;
+            width: 112px;
+            height: 112px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            box-sizing: border-box;
+            transition: filter .15s ease, transform .25s ease;
+        }
+        .knob .knob-svg {
+            position: absolute;
+            inset: 0;
+            width: 112px;
+            height: 112px;
+            transition: transform .25s ease-out;
+        }
+        /* 底环：平时完全透明（不常亮，只在旋钮操作时亮一下） */
+        .knob-track {
+            fill: none;
+            stroke: rgba(150, 200, 215, 0);
+            stroke-width: 4;
+            transition: stroke .3s ease;
+        }
+        /* 音量进度弧：平时透明，旋钮操作时亮起约 0.5 秒再淡出 */
+        .knob-arc {
+            fill: none;
+            stroke: rgba(120, 220, 245, 0);
+            stroke-width: 6;
+            stroke-linecap: round;
+            transition: stroke .15s ease, stroke-dasharray .2s ease;
+        }
+        /* 中心圆盘 */
+        .knob-core {
+            fill: rgba(80, 130, 150, 0);
+            transition: fill .15s ease;
+        }
+        /* 全亮模式（FORCE_ALL_VISIBLE）：只用于布局核对时显示旋钮轮廓 */
+        .knob.vis .knob-core { fill: rgba(96, 164, 182, 0.22); }
+        .knob.vis .knob-track { stroke: rgba(140, 190, 205, 0.35); }
+        .knob.vis .knob-arc { stroke: rgba(120, 220, 245, 0.40); }
+        .knob.vis .knob-val { color: rgba(240, 252, 255, 0.85); }
 
-        .ctrl {
-            width: 140px;
-            /* 原44px*2 */
+        /* 操作高亮：和普通按键按下一致——亮起、停约 0.5 秒、再淡出 */
+        .knob.active .knob-core { fill: rgba(76, 175, 80, 0.5); }
+        .knob.active .knob-arc { stroke: rgba(140, 255, 190, 0.95); }
+        .knob.active .knob-track { stroke: rgba(140, 190, 205, 0.25); }
+        .knob.active .disc {
+            filter: drop-shadow(0 0 8px rgba(120, 255, 200, 0.6));
         }
-        .ctrlr {
-            width: 300px;
-            /* 原44px*2 */
-        }
-        .node {
-            width: 80px;
-            /* 原44px*2 */
-        }
-        .noder {
-            width: 100px;
-            /* 原44px*2 */
+        .knob.active .knob-val { color: #eaffff; }
+        /* 旋一下：降音逆时针、升音顺时针；按下轻微脉冲（全部用 ease-out，结束不回弹） */
+        .knob.spin-down .knob-svg { transform: rotate(-12deg); }
+        .knob.spin-up .knob-svg { transform: rotate(12deg); }
+        .knob.pulse .disc { transform: scale(1.04); }
+
+        /* 音量百分比 */
+        .knob-val {
+            position: relative;
+            z-index: 2;
+            font-size: 24px;
+            font-weight: 600;
+            color: transparent;
+            font-family: "Segoe UI", "Microsoft YaHei", sans-serif;
+            transition: color .15s ease;
+            user-select: none;
         }
 
     </style>
 </head>
 
 <body>
+    <!-- 75% 布局：15u 主键区 + 右侧 Home/End/PgUp/PgDn 一列 + 右下方向键 -->
     <div class="keyboard">
+        <!-- 第 1 行：Esc + F1-F12 + Del + 旋钮 -->
         <div class="row">
             <div class="key" id="ESC">Esc</div>
-            <div class="spacer"></div>
+            <div class="spacer third"></div>
             <div class="key" id="F1">F1</div>
             <div class="key" id="F2">F2</div>
             <div class="key" id="F3">F3</div>
             <div class="key" id="F4">F4</div>
-            <div class="spacer"></div>
+            <div class="spacer third"></div>
             <div class="key" id="F5">F5</div>
             <div class="key" id="F6">F6</div>
             <div class="key" id="F7">F7</div>
             <div class="key" id="F8">F8</div>
-            <div class="spacer"></div>
+            <div class="spacer third"></div>
             <div class="key" id="F9">F9</div>
             <div class="key" id="F10">F10</div>
             <div class="key" id="F11">F11</div>
             <div class="key" id="F12">F12</div>
-            <div class="spacer"></div>
+            <div class="spacer third"></div>
             <div class="key" id="DEL">Del</div>
-            <!-- <div class="spacer"></div>
-            <div class="key" id="Vol">Vol</div> -->
+            <div class="knob" id="KNOB">
+                <div class="disc">
+                    <svg class="knob-svg" viewBox="0 0 100 100">
+                        <!-- 底环 -->
+                        <circle class="knob-track" cx="50" cy="50" r="42" />
+                        <!-- 音量进度弧：pathLength=100 便于按百分比填充；起点转到左下 -130° -->
+                        <circle class="knob-arc" id="KNOB_ARC" cx="50" cy="50" r="42"
+                                pathLength="100" transform="rotate(50 50 50)"
+                                stroke-dasharray="0 100" />
+                        <!-- 中心圆盘 -->
+                        <circle class="knob-core" cx="50" cy="50" r="31" />
+                    </svg>
+                    <span class="knob-val" id="KNOB_VAL">--</span>
+                </div>
+            </div>
         </div>
+
+        <!-- 第 2 行：~ 1..0 - = Backspace + Home -->
         <div class="row">
-            <div class="key ctrl" id="BACKQUOTE">~</div>
+            <div class="key" id="BACKQUOTE">~</div>
             <div class="key" id="1">1</div>
             <div class="key" id="2">2</div>
             <div class="key" id="3">3</div>
@@ -140,15 +241,15 @@
             <div class="key" id="8">8</div>
             <div class="key" id="9">9</div>
             <div class="key" id="0">0</div>
-            <div class="key noder" id="MINUS">-</div>
-            <div class="key noder" id="EQUAL">=</div>
-            <div class="spacer"></div>
-            <div class="key" id="BACK">Back</div>
-            <!-- <div class="spacer"></div>
-            <div class="key" id="HOME">Home</div> -->
+            <div class="key" id="MINUS">-</div>
+            <div class="key" id="EQUAL">=</div>
+            <div class="key u2" id="BACK">Back</div>
+            <div class="key" id="HOME">Home</div>
         </div>
+
+        <!-- 第 3 行：Tab + QWERTY + [ ] \ + End -->
         <div class="row">
-            <div class="key wide" id="TAB">Tab</div>
+            <div class="key u15" id="TAB">Tab</div>
             <div class="key" id="Q">Q</div>
             <div class="key" id="W">W</div>
             <div class="key" id="E">E</div>
@@ -159,14 +260,15 @@
             <div class="key" id="I">I</div>
             <div class="key" id="O">O</div>
             <div class="key" id="P">P</div>
-            <div class="key node" id="LBRACKET">[</div>
-            <div class="key node" id="RBRACKET">]</div>
-            <div class="key node" id="BACKSLASH">\</div>
-            <!-- <div class="spacer"></div>
-            <div class="key" id="END">End</div> -->
+            <div class="key" id="LBRACKET">[</div>
+            <div class="key" id="RBRACKET">]</div>
+            <div class="key u15" id="BACKSLASH">\</div>
+            <div class="key" id="END">End</div>
         </div>
+
+        <!-- 第 4 行：Caps + ASDF + ; ' + Enter + PgUp -->
         <div class="row">
-            <div class="key wider" id="CAPS">Caps</div>
+            <div class="key u175" id="CAPS">Caps</div>
             <div class="key" id="A">A</div>
             <div class="key" id="S">S</div>
             <div class="key" id="D">D</div>
@@ -176,14 +278,15 @@
             <div class="key" id="J">J</div>
             <div class="key" id="K">K</div>
             <div class="key" id="L">L</div>
-            <div class="key node" id="SEMICOLON">;</div>
-            <div class="key node" id="QUOTE">'</div>
-            <div class="key ctrl" id="ENTER">Enter</div>
-            <!-- <div class="spacer"></div>
-            <div class="key" id="PGUP">PgUp</div> -->
+            <div class="key" id="SEMICOLON">;</div>
+            <div class="key" id="QUOTE">'</div>
+            <div class="key u225" id="ENTER">Enter</div>
+            <div class="key" id="PGUP">PgUp</div>
         </div>
+
+        <!-- 第 5 行：Shift + ZXCV + , . / + Shift + ↑ + PgDn -->
         <div class="row">
-            <div class="key widerr" id="LSHIFT">Shift</div>
+            <div class="key u225" id="LSHIFT">Shift</div>
             <div class="key" id="Z">Z</div>
             <div class="key" id="X">X</div>
             <div class="key" id="C">C</div>
@@ -191,28 +294,32 @@
             <div class="key" id="B">B</div>
             <div class="key" id="N">N</div>
             <div class="key" id="M">M</div>
-            <div class="key node" id="COMMA">,</div>
-            <div class="key node" id="PERIOD">.</div>
-            <div class="key node" id="SLASH">/</div>
-            <div class="key wide" id="RSHIFT">Shift</div>
-            <!-- <div class="key" id="UP">↑</div> -->
-            <!-- <div class="spacer"></div>
-            <div class="key" id="PGDN">PgDn</div> -->
+            <div class="key" id="COMMA">,</div>
+            <div class="key" id="PERIOD">.</div>
+            <div class="key" id="SLASH">/</div>
+            <div class="key u175" id="RSHIFT">Shift</div>
+            <div class="key" id="UP">↑</div>
+            <div class="key" id="PGDN">PgDn</div>
         </div>
+
+        <!-- 第 6 行：底排 + ← ↓ → -->
         <div class="row">
-            <div class="key ctrlr" id="LCTRL">Ctrl</div>
-            <div class="key ctrlr" id="LWIN">Win</div>
-            <div class="key ctrlr" id="LALT">Alt</div>
+            <div class="key u125" id="LCTRL">Ctrl</div>
+            <div class="key u125" id="LWIN">Win</div>
+            <div class="key u125" id="LALT">Alt</div>
             <div class="key space" id="SPACE">Space</div>
-            <div class="key ctrlr" id="RALT">Alt</div>
-            <div class="key ctrlr" id="FN">Fn</div>
-            <div class="key ctrlr" id="RCTRL">Ctrl</div>
-            <!-- <div class="key" id="LEFT">←</div>
-            <div class="key" id="DOWN">↓</div> -->
-            <!-- <div class="key" id="RIGHT">→</div> -->
+            <div class="key u125" id="RALT">Alt</div>
+            <div class="key u125" id="FN">Fn</div>
+            <div class="key u125" id="RCTRL">Ctrl</div>
+            <div class="key" id="LEFT">←</div>
+            <div class="key" id="DOWN">↓</div>
+            <div class="key" id="RIGHT">→</div>
         </div>
     </div>
     <script>
+        // 临时全亮：true = 所有键显示轮廓（方便核对布局）；改回 false 即恢复"只有按键才亮"的透明模式
+        const FORCE_ALL_VISIBLE = false;
+
         // 记录当前按下的所有键
         const pressedKeys = new Set();
         let isBackgroundTransparent = true;
@@ -282,6 +389,59 @@
         };
 
 
+        // ---- 右上角媒体旋钮 ----
+        // C# 调用：knobEvent('up'|'down'|'play') 触发高亮动画；setKnobVolume(0..1) 更新进度弧
+        window.knobEvent = function (dir) {
+            var el = document.getElementById('KNOB');
+            if (!el) return;
+            el.classList.remove('active', 'spin-up', 'spin-down', 'pulse');
+            void el.offsetWidth;   // 强制重排，让动画能重新开始
+            if (dir === 'up') el.classList.add('active', 'spin-up');
+            else if (dir === 'down') el.classList.add('active', 'spin-down');
+            else el.classList.add('active', 'pulse');
+            clearTimeout(el._knobTimer);
+            el._knobTimer = setTimeout(function () {
+                el.classList.remove('active', 'spin-up', 'spin-down', 'pulse');
+            }, 500);
+        };
+
+        // ---- 音量弧角度补间：逐帧滑到新角度，避免"一跳一跳"的抖动 ----
+        var knobArc = { cur: 50, target: 50, timer: 0, lastPct: -1 };
+
+        function knobArcTick() {
+            var arc = document.getElementById('KNOB_ARC');
+            if (!arc) { clearInterval(knobArc.timer); knobArc.timer = 0; return; }
+            var d = knobArc.target - knobArc.cur;
+            if (Math.abs(d) <= 1.2) {
+                knobArc.cur = knobArc.target;
+                clearInterval(knobArc.timer);
+                knobArc.timer = 0;
+            } else {
+                var step = d * 0.16;                    // 平滑逼近，约 150ms 到位
+                if (Math.abs(step) > 18) step = 18 * (step < 0 ? -1 : 1);  // 每帧最多 18°
+                knobArc.cur += step;
+            }
+            arc.setAttribute('transform', 'rotate(' + knobArc.cur.toFixed(2) + ' 50 50)');
+        }
+
+        window.setKnobVolume = function (v) {
+            var arc = document.getElementById('KNOB_ARC');
+            var val = document.getElementById('KNOB_VAL');
+            if (typeof v !== 'number' || isNaN(v)) return;
+            v = Math.max(0, Math.min(1, v));
+            var pct = Math.round(v * 100);
+            if (val) val.textContent = pct;
+            if (!arc) return;
+            // 值没变就不重绘（每 700ms 的定时刷新不再引起抖动）
+            if (pct !== knobArc.lastPct) {
+                knobArc.lastPct = pct;
+                // 弧长 = 音量；起点 0→100 匀速转一整圈（每 1% 3.6°，100% 转满 360°）
+                arc.setAttribute('stroke-dasharray', pct.toFixed(1) + ' 100');
+            }
+            knobArc.target = 50 + pct * 3.6;
+            if (!knobArc.timer) knobArc.timer = setInterval(knobArcTick, 16);
+        };
+
         let clean = () => {
             console.log('清理所有高亮和微亮' + new Date().toLocaleTimeString());
             keyDownTime = {};
@@ -293,15 +453,18 @@
             pressedKeys.clear();
         }
 
-        let keyDownTime = {}; // 记录每个key的按下时间
-        const delayTime = 100;
+        let keyDownTime = {};   // 记录每个key的按下时间
+        let pendingRemove = {}; // 每个键待执行的熄灭定时器
+        const delayTime = 200;  // 最短微亮时长：快速按下抬起的键也至少亮这么久
 
         window.highlightKeyAndNeighbors = function (id) {
             pressedKeys.add(id);
-            if (!keyDownTime[id]) {
-                keyDownTime[id] = Date.now();
-                // console.log('down set', id, keyDownTime[id]);
+            // 再次按下：取消还没执行的熄灭，否则连击会被上一下的定时器提前熄灭
+            if (pendingRemove[id]) {
+                clearTimeout(pendingRemove[id]);
+                delete pendingRemove[id];
             }
+            keyDownTime[id] = Date.now();   // 每次按下都重新计时
             highlightKey(id);
             highlightNeighbors(id);
         };
@@ -309,11 +472,14 @@
         window.unhighlightKeyAndNeighbors = function (id) {
             pressedKeys.delete(id);
 
-            // 延迟取消微亮
+            // 确保从按下起至少亮 delayTime，避免快速按下抬起只闪一下
             const now = Date.now();
             const down = keyDownTime[id] || now;
             const wait = delayTime - (now - down);
             const doRemove = () => {
+                delete pendingRemove[id];
+                // 等待期间又按下了，就不熄灭
+                if (pressedKeys.has(id)) return;
                 unhighlightKey(id);
                 const stillNeeded = new Set();
                 pressedKeys.forEach(k => {
@@ -327,63 +493,103 @@
                 });
                 delete keyDownTime[id];
             };
+            if (pendingRemove[id]) {
+                clearTimeout(pendingRemove[id]);
+                delete pendingRemove[id];
+            }
             if (wait > 0) {
-                // console.log('延迟移除', id, wait);
-                setTimeout(doRemove, wait);
+                pendingRemove[id] = setTimeout(doRemove, wait);
             } else {
-                // console.log('立即移除', id);
                 doRemove();
             }
         };
 
 
         // 获取某个键的 neighbor id 列表
+        // 按真实几何位置找邻键，不用行内下标——宽键（1.5u/1.75u/2.25u/5.5u）和 F 区的 0.3u 留白
+        // 会让下标和物理位置对不上（旧写法按数字键会亮到 Esc、按方向键会亮到字母 M）。
         function getNeighborIds(key) {
-            var rows = Array.from(document.querySelectorAll('.keyboard .row'));
-            var found = null;
-            rows.forEach(function (row, rowIndex) {
-                var keys = Array.from(row.querySelectorAll('.key'));
-                keys.forEach(function (k, colIndex) {
-                    if (k.id === key.toUpperCase()) {
-                        found = { rowIndex, colIndex };
-                    }
-                });
+            var el = document.getElementById(String(key).toUpperCase());
+            if (!el) return [];
+
+            var all = Array.from(document.querySelectorAll('.keyboard .key'));
+            var rects = new Map();
+            var unit = Infinity;
+            all.forEach(function (k) {
+                var r = k.getBoundingClientRect();
+                rects.set(k, r);
+                if (r.width > 0 && r.width < unit) unit = r.width;   // 最窄的键 = 1u（已随页面缩放）
             });
-            if (!found) return [];
-            var neighborIds = [];
-            // 上下
-            if (rows[found.rowIndex - 1]) {
-                var upKeys = Array.from(rows[found.rowIndex - 1].querySelectorAll('.key'));
-                let upCol = found.colIndex;
-                if (found.rowIndex === 1) upCol = found.colIndex - 1;
-                if (upKeys[upCol]) neighborIds.push(upKeys[upCol].id);
-                // 右上
-                if (found.rowIndex === 1 && upKeys[upCol + 1]) neighborIds.push(upKeys[upCol + 1].id);
-                else if (found.rowIndex !== 1 && upKeys[found.colIndex + 1]) neighborIds.push(upKeys[found.colIndex + 1].id);
+            if (!isFinite(unit) || unit <= 0) return [];
 
-            }
-            if (rows[found.rowIndex + 1]) {
-                var downKeys = Array.from(rows[found.rowIndex + 1].querySelectorAll('.key'));
-                if (downKeys[found.colIndex]) neighborIds.push(downKeys[found.colIndex].id);
-                // 左下
-                if (downKeys[found.colIndex - 1]) neighborIds.push(downKeys[found.colIndex - 1].id);
-            }
-            // 左右
-            var curKeys = Array.from(rows[found.rowIndex].querySelectorAll('.key'));
-            if (curKeys[found.colIndex - 1]) neighborIds.push(curKeys[found.colIndex - 1].id);
-            if (curKeys[found.colIndex + 1]) neighborIds.push(curKeys[found.colIndex + 1].id);
+            var r0 = rects.get(el);
+            if (!r0 || !r0.width) return [];
+            var cx = r0.left + r0.width / 2;
+            var cy = r0.top + r0.height / 2;
+            var wide = r0.width > unit * 1.9;   // 2u 以上的宽键：空格 / Enter / Back / 左 Shift
 
-            // 去重
-            neighborIds = Array.from(new Set(neighborIds));
-            return neighborIds;
+            var left = null, right = null;
+            var up = [], down = [];
+
+            all.forEach(function (k) {
+                if (k === el) return;
+                var r = rects.get(k);
+                if (!r || !r.width) return;
+                var dx = (r.left + r.width / 2) - cx;
+                var dy = (r.top + r.height / 2) - cy;
+                var adx = Math.abs(dx), ady = Math.abs(dy);
+
+                if (ady < unit * 0.5) {
+                    // 同一行：两键边缘之间只隔一个键缝才算邻键（宽键也能正确判左右）
+                    var edge = adx - (r0.width + r.width) / 2;
+                    if (edge < unit * 0.25) {
+                        if (dx < 0) { if (!left || adx < left.d) left = { d: adx, id: k.id }; }
+                        else { if (!right || adx < right.d) right = { d: adx, id: k.id }; }
+                    }
+                } else if (ady < unit * 1.5) {
+                    // 上一行 / 下一行
+                    if (wide) {
+                        // 宽键：水平投影有交集的都算，空格上方整排字母一起亮
+                        if (Math.min(r.right, r0.right) - Math.max(r.left, r0.left) > unit * 0.3) {
+                            (dy < 0 ? up : down).push({ d: adx, id: k.id });
+                        }
+                    } else {
+                        (dy < 0 ? up : down).push({ d: adx, id: k.id });
+                    }
+                }
+            });
+
+            var ids = [];
+            if (left) ids.push(left.id);
+            if (right) ids.push(right.id);
+            [up, down].forEach(function (list) {
+                list.sort(function (a, b) { return a.d - b.d; });
+                if (wide) {
+                    list.forEach(function (x) { ids.push(x.id); });   // 宽键：一圈全亮
+                } else {
+                    list.filter(function (x) { return x.d < unit * 1.4; })  // 别跨到两个键以外的功能键列
+                        .slice(0, 2)
+                        .forEach(function (x) { ids.push(x.id); });
+                }
+            });
+
+            // 个别人眼以为是相邻、几何上却差一点点的，显式补上
+            // 空格是 5.5u 宽键，中心离上方字母太远，按 X/C/M/< 时按几何算不到它，这里补成双向关系
+            var explicit = {
+                DOWN: ['RSHIFT'],
+                RSHIFT: ['DOWN'],
+                X: ['SPACE'],
+                C: ['SPACE'],
+                M: ['SPACE'],
+                COMMA: ['SPACE']
+            };
+            (explicit[String(key).toUpperCase()] || []).forEach(function (id) { ids.push(id); });
+
+            return Array.from(new Set(ids));
         }
 
         // 高亮周围 neighbor
         window.highlightNeighbors = function (key) {
-            if (keyToId(key, '') === 'SPACE') {
-                // 空格不高亮任何 neighbor
-                return;
-            }
             getNeighborIds(key).forEach(function (id) {
                 var el = document.getElementById(id);
                 if (el && !el.classList.contains('active')) {
@@ -454,7 +660,39 @@
             //if (code === 'MetaRight') return 'FN'; // 你可以根据实际id调整
             return map[key] || key.toUpperCase();
         }
+
+        // 应用"全亮"开关。脚本位于 body 末尾，此时所有键盘节点已就绪，无需等待 DOMContentLoaded。
+        (function applyAllVisible() {
+            try {
+                if (!FORCE_ALL_VISIBLE) return;
+                document.querySelectorAll('.key').forEach(function (k) {
+                    k.classList.add('vis');
+                });
+                document.querySelectorAll('.knob').forEach(function (k) {
+                    k.classList.add('vis');
+                });
+            } catch (e) { }
+        })();
+
+        // 按实际窗口尺寸等比缩放：宽度铺满、贴底居中，换屏幕/改窗口尺寸都能自适应
+        function fitToScreen() {
+            try {
+                var kb = document.querySelector('.keyboard');
+                if (!kb) return;
+                var baseW = kb.offsetWidth;    // 未缩放时的原始宽度（1904）
+                var baseH = kb.offsetHeight;   // 原始高度（702）
+                if (!baseW || !baseH) return;
+                var availW = window.innerWidth // * 0.8;  // 占屏幕宽度 80%，不铺满
+                var availH = window.innerHeight - 70 - 6;
+                var scale = Math.min(availW / baseW, availH / baseH);
+                kb.style.transformOrigin = 'center bottom';
+                kb.style.transform = 'scale(' + scale + ')';
+            } catch (e) { }
+        }
+        fitToScreen();
+        window.addEventListener('resize', fitToScreen);
     </script>
 </body>
 
 </html>
+

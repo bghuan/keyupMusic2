@@ -55,7 +55,10 @@ namespace keyupMusic4
             else if (ReplaceKey2.Catched(ProcessName, e.Msg))
             { }
             else if (IsDesktopFocused())
+            {
+                neinei();
                 press(go ? Keys.MediaNextTrack : Keys.MediaPreviousTrack);
+            }
             else if (goback.Contains(ProcessName) || ProcessName.Contains(studio) || ProcessTitle.Contains(studio) || ProcessPath.Contains(studio))
             {
                 mousegoback(go);
@@ -66,7 +69,10 @@ namespace keyupMusic4
                 return;
             }
             else
+            {
+                neinei();
                 press(go ? Keys.MediaNextTrack : Keys.MediaPreviousTrack);
+            }
         }
 
         private void Vlc(bool go, bool back)
@@ -151,7 +157,9 @@ namespace keyupMusic4
                     press([Keys.LControlKey, Keys.W]);
                 else
                     mouseback();
-            if (go) press(Keys.Right);
+            if (go)
+                if (IsFullVedio()) press(Keys.Escape);
+                else press(Keys.Right);
 
 
         }

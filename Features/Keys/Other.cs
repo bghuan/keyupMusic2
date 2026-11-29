@@ -1,6 +1,4 @@
-﻿using Newtonsoft.Json.Linq;
-using System.Windows.Forms;
-using static keyupMusic4.Common;
+﻿using static keyupMusic4.Common;
 using static keyupMusic4.KeyboardMouseHook;
 using static keyupMusic4.Native;
 
@@ -30,6 +28,11 @@ namespace keyupMusic4
         {
             string module_name = ProcessName;
             handling_keys = e.key;
+
+            // 自建裁剪镜像窗（ThumbnailCrop）是前台时：Space 去标题栏+沉底、方向键 1px 微调。
+            // 移植自原来的 case Common.PowerToysCropAndLock —— 原版按进程名匹配，
+            // 自建窗口和主程序同进程，所以改成按"前台窗口是不是镜像窗"判断。
+            if (ThumbnailCrop.HandleKey(e)) return;
 
             switch (module_name)
             {
@@ -195,32 +198,35 @@ namespace keyupMusic4
                     SetDesktopWallpaper(nextWallpaper2, WallpaperStyle.Fit, true);
                     break;
                 case Keys.Left:
-                    // 在 1 与 11 文件夹之间切换（恢复各自记忆的进度）
-                    string nextWallpaper3 = SwitchWallpaperFolder();
+                    // 向前切一个文件夹（1 → 11 → ..），恢复各自记忆的进度
+                    string nextWallpaper3 = SwitchWallpaperFolder(-1);
                     SetDesktopWallpaper(nextWallpaper3, WallpaperStyle.Fit, true);
                     break;
                 case Keys.Right:
-                    // 在 1 与 11 文件夹之间切换（恢复各自记忆的进度）
-                    string nextWallpaper4 = SwitchWallpaperFolder();
+                    // 向后切一个文件夹（1 → 11 → ..），恢复各自记忆的进度
+                    string nextWallpaper4 = SwitchWallpaperFolder(1);
                     SetDesktopWallpaper(nextWallpaper4, WallpaperStyle.Fit, true);
                     break;
-                //case Keys.Z:
-                //    if (ProcessName == cs2) break;
-                //    GoodDesktopWallpaper();
-                //    break;
-                //case Keys.PageUp:
-                //    SetDesktopWallpaperAli(GetCurrentWallpaperPath());
-                //    break;
-                //case Keys.PageDown:
-                //    if (ProcessName == cs2) break;
-                //    SetDesktopWallpaperAli(GetNextWallpaper());
-                //    break;
-                //case Keys.RShiftKey:
-                //    DeleteCurrentWallpaper();
-                //    break;
-                //case Keys.Escape:
-                //    SetDesktopToBlack();
-                //    break;
+                case Keys.Escape:
+                    SetDesktopToBlack();
+                    break;
+                    //case Keys.Z:
+                    //    if (ProcessName == cs2) break;
+                    //    GoodDesktopWallpaper();
+                    //    break;
+                    //case Keys.PageUp:
+                    //    SetDesktopWallpaperAli(GetCurrentWallpaperPath());
+                    //    break;
+                    //case Keys.PageDown:
+                    //    if (ProcessName == cs2) break;
+                    //    SetDesktopWallpaperAli(GetNextWallpaper());
+                    //    break;
+                    //case Keys.RShiftKey:
+                    //    DeleteCurrentWallpaper();
+                    //    break;
+                    //case Keys.Escape:
+                    //    SetDesktopToBlack();
+                    //    break;
             }
         }
 
@@ -317,7 +323,8 @@ namespace keyupMusic4
                     press("1301,48;100;1274,178;2260,1374");
                     break;
                 case Keys.F6:
-                    press("Escape;1843,179;100;1466,818;1556,806;1700;1481,48;100;1274,178;2260,1374");
+                    press("Escape;1843,179;100;1466,818;1556,806;1700;");
+                    press("1301,48;100;1274,178;2260,1374");
                     break;
                 case Keys.OemPeriod:
                     var sfa = Position;

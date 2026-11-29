@@ -16,6 +16,7 @@ namespace keyupMusic4
 {
     public partial class Common
     {
+        public static string[] leftright = [vlc];
         public static bool judge_color(Color color, Action action = null, int similar = 50)
         {
             int x = Position.X;

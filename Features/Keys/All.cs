@@ -166,9 +166,9 @@ namespace keyupMusic4
             else
             {
                 press([Keys.LControlKey, Keys.LMenu, Keys.W]);
-                Thread.Sleep(10);
-                if (ProcessName == Common.WeChat) return;
-                run_wei();
+                //Thread.Sleep(10);
+                //if (ProcessName == Common.WeChat) return;
+                //run_wei();
             }
         }
 
@@ -199,7 +199,7 @@ namespace keyupMusic4
             system_sleep_count = 0;
             player.Stop();
             CleanMouseState();
-            SetDesktopToBlack();
+            //SetDesktopToBlack();
         }
 
         private static void quick_go_back(KeyboardMouseHook.KeyEventArgs e)

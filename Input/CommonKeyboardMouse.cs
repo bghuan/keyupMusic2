@@ -62,8 +62,8 @@ namespace keyupMusic4
         public static int screenHeight = ScreenPrimary.Height;
         public static int screenWidth1 = ScreenPrimary.Width - 1;
         public static int screenHeight1 = ScreenPrimary.Height - 1;
-        public static int screenWidth2 = ScreenPrimary.Width / 2;
-        public static int screenHeight2 = ScreenPrimary.Height / 2;
+        //public static int screenWidth2 = ScreenPrimary.Width / 2;
+        //public static int screenHeight2 = ScreenPrimary.Height / 2;
 
 
         public static int screen2X = ScreenSecond.X;
@@ -207,6 +207,16 @@ namespace keyupMusic4
         public static void up_mouse(int tick = 0)
         {
             mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+            Thread.Sleep(tick);
+        }
+        public static void down_mouseR(int tick = 0)
+        {
+            mouse_event(MOUSEEVENTF_RIGHTDOWN, 0, 0, 0, 0);
+            Thread.Sleep(tick);
+        }
+        public static void up_mouseR(int tick = 0)
+        {
+            mouse_event(MOUSEEVENTF_RIGHTUP, 0, 0, 0, 0);
             Thread.Sleep(tick);
         }
         public static Dictionary<Keys, string> VirMouseStateKey = new Dictionary<Keys, string>();
@@ -580,6 +590,32 @@ namespace keyupMusic4
                 MapVirtualKey[bVk] = (byte)(MapVirtualKey(bVk, 0) & 0xFFU);
 
             Native.keybd_event(bVk, MapVirtualKey[bVk], dwFlags, isVir);
+
+            // 程序内模拟的按键（dwExtraInfo=isVirConst）会被自家低级钩子过滤掉，微亮键盘
+            // 因此收不到、不会亮。这里在注入处补一次点亮/熄灭；真实按键仍走钩子那条路
+            // （isVir 被 press_raw 改成 0 时也不补，避免重复高亮）。
+            if (isVir == isVirConst)
+            {
+                try
+                {
+                    var key = (Keys)bVk;
+                    bool isUp = (dwFlags & 0x0002) != 0;
+                    VirtualKeyboardForm.Instance?.TriggerKey(key, isUp);
+
+                    // 旋钮同理：媒体键模拟事件同样被自家钩子过滤，在注入处补一次旋钮高亮
+                    // （只补按下，避免抬起到来时又亮一次）
+                    if (!isUp)
+                    {
+                        if (key == Keys.VolumeUp)
+                            VirtualKeyboardForm.Instance?.TriggerKnob("up");
+                        else if (key == Keys.VolumeDown)
+                            VirtualKeyboardForm.Instance?.TriggerKnob("down");
+                        else if (key == Keys.MediaPlayPause)
+                            VirtualKeyboardForm.Instance?.TriggerKnob("play");
+                    }
+                }
+                catch { }
+            }
 
             if (!FreshProcessNameKeys.Contains(bVk)) return;
             FreshProcessName2();

@@ -1,14 +1,7 @@
 ﻿using keyupMusic4.fantasy;
-using Microsoft.VisualBasic.FileIO;
-using Newtonsoft.Json.Linq;
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing.Imaging;
-using System.Windows.Forms;
 using static keyupMusic4.Common;
-using static keyupMusic4.KeyboardMouseHook;
-using static keyupMusic4.Native;
-using static System.Runtime.CompilerServices.RuntimeHelpers;
 
 namespace keyupMusic4
 {
@@ -119,18 +112,21 @@ namespace keyupMusic4
                         MoonTime.Instance.ChangeColor();
                         break;
                     case Keys.K:
-                        VirtualKeyboardForm.Instance?.TriggerKey(Y, e.Type == KeyType.Up);
+                        //VirtualKeyboardForm.Instance?.TriggerKey(Y, e.Type == KeyType.Up); 
+                        Common.cmd($"/c start ms-settings:bluetooth"); // 打开 → 蓝牙和设备
                         break;
                     case Keys.L:
-                        string windowTitle = "PowerToys.CropAndLock"; // 示例：记事本程序
-                        byte transparency = 160; // 半透明效果
-                        if (is_tran_powertoy)
-                            transparency = 255;
-                        is_tran_powertoy = !is_tran_powertoy;
-                        bool success = SetWindowTransparency(windowTitle, transparency);
+                        ProcessRun("osk.exe");
+                        //string windowTitle = "PowerToys.CropAndLock"; // 示例：记事本程序
+                        //byte transparency = 160; // 半透明效果
+                        //if (is_tran_powertoy)
+                        //    transparency = 255;
+                        //is_tran_powertoy = !is_tran_powertoy;
+                        //bool success = SetWindowTransparency(windowTitle, transparency);
                         break;
                     case Keys.Z:
-                        SetTransparency();
+                        // F3+Z：对当前前台窗口框选一块区域，生成 DWM 缩略图实时镜像窗（PowerToys CropAndLock 的 Thumbnail 模式）
+                        ThumbnailCrop.Trigger();
                         break;
                     case Keys.X:
                         huan.Invoke(() =>
@@ -178,7 +174,25 @@ namespace keyupMusic4
                         press("LWin;1515,1003;");
                         break;
                     case Keys.F4:
-                        Common.cmd($"/c start ms-settings:bluetooth"); // 打开 → 蓝牙和设备
+                        // Win+F4：直接连接/断开蓝牙设备「小爱音箱-5427」（原行为：打开蓝牙设置）
+                        huan.Invoke2(() => { huan.label1.Text = "处理蓝牙…"; });
+                        System.Threading.Tasks.Task.Run(() =>
+                        {
+                            string result;
+                            try
+                            {
+                                result = BluetoothDeviceToggle.Run("5427");
+                                System.IO.Directory.CreateDirectory("log");
+                                System.IO.File.AppendAllText(@"log\f4.log",
+                                    $"[{DateTime.Now:HH:mm:ss}] {result}\r\n");
+                            }
+                            catch (Exception ex)
+                            {
+                                result = "F4 出错";
+                                System.IO.File.AppendAllText(@"log\f4.log", $"[{DateTime.Now:HH:mm:ss}] {ex}\r\n");
+                            }
+                            huan.Invoke2(() => { huan.label1.Text = result; });
+                        });
                         break;
                     case Keys.F5:
                         huan.Invoke((Delegate)(() =>
@@ -230,7 +244,7 @@ namespace keyupMusic4
                         huan._mouseKbdHook.ChangeMouseHooks();
                         break;
                     case Keys.Delete:
-                        DeleteCurrentWallpaper();
+                        //DeleteCurrentWallpaper();
                         break;
                     case Keys.LWin:
                     case Keys.RWin:
@@ -440,12 +454,12 @@ namespace keyupMusic4
             }
         }
 
-        private void start_listen_to_word()
-        {
-            Listen.is_listen = !Listen.is_listen;
-            if (Listen.is_listen) Task.Run(() => Listen.listen_word(new string[] { }, (string deal, int a) => { }));
-            Listen.speak_word = "";
-        }
+        //private void start_listen_to_word()
+        //{
+        //    Listen.is_listen = !Listen.is_listen;
+        //    if (Listen.is_listen) Task.Run(() => Listen.listen_word(new string[] { }, (string deal, int a) => { }));
+        //    Listen.speak_word = "";
+        //}
 
         public void Invoke(Action action)
         {

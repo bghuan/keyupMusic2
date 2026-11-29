@@ -17,6 +17,11 @@ namespace keyupMusic4
         public void Other(KeyboardMouseHook.MouseEventArgs e)
         {
 
+            // 自建裁剪镜像窗（ThumbnailCrop）是前台时，走移植过来的那套鼠标手势
+            // （左/右边缘松手归位、底边松手关闭、右键切 Chrome）。
+            // 原版是 ProcessName == PowerToysCropAndLock 才进来，自建窗口和主程序同进程，改成按前台窗口判断。
+            if (ThumbnailCrop.HandleMouse(e)) return;
+
             if (ProcessName == Common.PowerToysCropAndLock)
                 PowerToysCropAndLock(e);
             else if (ProcessName == Common.ShapeofDreams)
@@ -187,17 +192,6 @@ namespace keyupMusic4
                         DelayRun(judge, run, 1000, 1);
                     }
                 }
-            if (e.Msg == MouseMsg.click_r_up)
-            {
-                if (!is_down(Keys.LButton))
-                {
-                    if (e.Y == 0)
-                    {
-                        if (Deven_runing()) press("583,74");
-                        else press("116,69");
-                    }
-                }
-            }
         }
         private void PowerToysCropAndLock(KeyboardMouseHook.MouseEventArgs e)
         {
@@ -245,7 +239,7 @@ namespace keyupMusic4
         {
             if (is_douyin()) return;
             if (e.Msg == MouseMsg.click_up && (e.X == screenWidth1))
-                CenterWindowOnScreen(chrome, e.Y >= screenHeight2);
+                CenterWindowOnScreen(chrome, e.Y >= screenHeight / 2);
             else if (e.Msg == MouseMsg.click_r_up && !LongPressClass.long_press_rbutton && ExistProcess(Common.PowerToysCropAndLock, true) && e.Pos == click_r_point)
             {
                 if (judge_color(1840, 51, Color.FromArgb(162, 37, 45)))

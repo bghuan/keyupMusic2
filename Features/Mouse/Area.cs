@@ -11,10 +11,14 @@ namespace keyupMusic4
     {
         public void Area(KeyboardMouseHook.MouseEventArgs e)
         {
+            if (LongPressClass.long_press_esc) { return; }
             if (ProcessName == Common.cs2) { return; }
             if (DeviceName2 == Common.airmouse || DeviceName2 == Common.airkeyboard) { return; }
+            if (ProcessName == chrome && ProcessTitle.Contains("YouTube")) return;
+            if (is_steam_game()) return;
             if (e.Msg != MouseMsg.move) { RECTT.release(); return; }
             if (isctrl()) { return; }
+            if (is_down_vir(LButton) || is_down_vir(RButton)) { return; }
 
             var rect = RECTT.get(e.Pos);
             if (rect == null)

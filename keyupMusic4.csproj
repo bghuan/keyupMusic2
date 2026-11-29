@@ -40,6 +40,12 @@
     <None Remove=".gitignore" />
   </ItemGroup>
 
+  <!-- 只为拿到 System.Windows.Automation（任务栏按钮在 Win11 上不是独立 HWND，只能靠 UIA 取标题）。
+       程序集来自同一个 Microsoft.WindowsDesktop 共享框架，不引入 WPF 的 UseWPF 编译链。 -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
+  </ItemGroup>
+
   <ItemGroup>
     <Content Include="Assets\b.ico" />
   </ItemGroup>
@@ -47,10 +53,6 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4258.31" />
     <PackageReference Include="NAudio" Version="2.4.0" />
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageReference Include="org.k2fsa.sherpa.ncnn" Version="2.1.13" />
-    <PackageReference Include="PortAudioSharp2" Version="1.0.6" />
-    <PackageReference Include="SixLabors.ImageSharp" Version="4.1.2" />
   </ItemGroup>
 
   <ItemGroup>
@@ -69,15 +71,18 @@
   </ItemGroup>
 
   <Target Name="PreBuild" BeforeTargets="PreBuildEvent">
-	  <Exec Command="taskkill /im keyupmusic4.exe /f" ContinueOnError="true" />
+	  <!-- 程序以管理员运行后，普通权限的 taskkill 杀不掉它，会导致 exe 被占用、编译复制失败。
+	       这里用 RunAs 提权再杀（UAC 设置为“不提示提升”时静默完成；否则会弹一次确认）。 -->
+	  <Exec Command="&quot;%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -WindowStyle Hidden -Command &quot;Start-Process -FilePath '%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe' -ArgumentList '-NoProfile','-NonInteractive','-Command','Stop-Process -Name keyupMusic4 -Force -ErrorAction SilentlyContinue' -Verb RunAs -Wait -WindowStyle Hidden&quot;" ContinueOnError="true" />
   </Target>
 
-  <!-- 生成后事件：编译成功后启动程序（工作目录设为输出目录，保证 config.txt/image 路径正确）
+  <!-- 生成后事件：编译成功后以管理员身份启动程序（工作目录设为输出目录，保证 config.txt/image 路径正确）
        注意1：start 的第一个引号参数必须是空标题 ""，非空标题会被 cmd 解析为窗口匹配导致不启动；
        注意2：$(TargetPath) 是 DLL，必须用 $(TargetDir)$(TargetName).exe 指向 AppHost 可执行文件；
-       注意3：用 Start-Process 启动并立即退出，避免 MSBuild 因常驻程序继承句柄而挂起等待 -->
+       注意3：用 Start-Process 启动并立即退出，避免 MSBuild 因常驻程序继承句柄而挂起等待；
+       注意4：-Verb RunAs 会弹出 UAC，用户点“是”后以管理员运行；被拒绝时 ContinueOnError 保证构建仍成功 -->
   <Target Name="PostBuild" AfterTargets="Build">
-    <Exec Command="powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -Command &quot;Start-Process -FilePath '$(TargetDir)$(TargetName).exe' -WorkingDirectory '$(TargetDir)'&quot;" ContinueOnError="true" />
+    <Exec Command="&quot;%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -NonInteractive -WindowStyle Hidden -Command &quot;Start-Process -FilePath '$(TargetDir)$(TargetName).exe' -WorkingDirectory '$(TargetDir)' -Verb RunAs&quot;" ContinueOnError="true" />
   </Target>
 
 </Project>

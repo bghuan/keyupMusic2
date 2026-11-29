@@ -1,14 +1,5 @@
-﻿using Microsoft.VisualBasic.FileIO;
-using Newtonsoft.Json.Linq;
-using System.Collections.Concurrent;
-using System.Diagnostics;
-using System.Drawing.Imaging;
-using System.Reflection.Metadata;
-using System.Windows.Forms;
-using static keyupMusic4.Common;
-using static keyupMusic4.KeyboardMouseHook;
+﻿using static keyupMusic4.Common;
 using static keyupMusic4.Native;
-using static System.Runtime.CompilerServices.RuntimeHelpers;
 
 namespace keyupMusic4
 {
@@ -33,7 +24,12 @@ namespace keyupMusic4
                         FocusProcess(cloudmusic);
                 }
                 else
+                {
+                    neinei();
                     press(MediaPlayPause);
+                    // 右 Alt=播放暂停，同步点亮微亮键盘右上角旋钮
+                    VirtualKeyboardForm.Instance?.TriggerKnob("play");
+                }
             })
             { longPressAction = () => { down_press(Keys.RMenu); } };
 

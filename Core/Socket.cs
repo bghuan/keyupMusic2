@@ -11,6 +11,9 @@ namespace keyupMusic4
         private const string Hostname = "127.0.0.1";
         private static readonly int pport = LoadInt("Socket.port", 13000);
 
+        /// <summary>规则配置网页使用的端口。</summary>
+        public static int Port => pport;
+
         private static int LoadInt(string key, int defaultValue)
         {
             try
@@ -45,9 +48,17 @@ namespace keyupMusic4
                             client = listener.AcceptTcpClient();
                             stream = client.GetStream();
 
-                            byte[] buffer = new byte[1024];
-                            int i = stream.Read(buffer, 0, buffer.Length);
-                            string request = Encoding.UTF8.GetString(buffer, 0, i);
+                            // 读取完整请求（POST 规则 JSON 可能超过 1KB，按 Content-Length 补读）
+                            string request = ReadFullRequest(stream);
+
+                            // 配置网页与 API 优先路由
+                            if (RulesHttp.TryRoute(request, stream))
+                            {
+                                client.Dispose();
+                                stream.Dispose();
+                                continue;
+                            }
+
                             resp(request);
 
                             // 解析请求并获取查询参数
@@ -72,6 +83,46 @@ namespace keyupMusic4
                 }
             });
         }
+        /// <summary>读取完整 HTTP 请求：头读完后按 Content-Length 补读请求体（规则 JSON 可能较大）。</summary>
+        private static string ReadFullRequest(NetworkStream ns)
+        {
+            var ms = new MemoryStream();
+            var buf = new byte[8192];
+            string text = "";
+            while (true)
+            {
+                int n;
+                try { n = ns.Read(buf, 0, buf.Length); } catch { break; }
+                if (n <= 0) break;
+                ms.Write(buf, 0, n);
+                text = Encoding.UTF8.GetString(ms.ToArray());
+
+                int headerEnd = text.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+                if (headerEnd < 0)
+                {
+                    if (ms.Length > 65536) break;
+                    continue;
+                }
+
+                int len = ParseContentLength(text);
+                if (ms.Length >= headerEnd + 4 + len) break;
+                if (ms.Length > 2_000_000) break;
+            }
+            return text;
+        }
+
+        private static int ParseContentLength(string request)
+        {
+            foreach (var line in request.Split("\r\n"))
+            {
+                if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (int.TryParse(line.Substring(15).Trim(), out var n)) return n;
+                }
+            }
+            return 0;
+        }
+
         private static string ParseQueryParameters(string request)
         {
             var parameters = "";
@@ -154,8 +205,8 @@ namespace keyupMusic4
                             huan.next_catch(msg);
                         else if (msg.StartsWith(Huan.huan_invoke))
                             huan.Invoke(() => { huan.label1.Text = msg.Substring(11); });
-                        else if (msg.StartsWith(download_image_prix))
-                            download_image(msg);
+                        //else if (msg.StartsWith(download_image_prix))
+                        //    download_image(msg);
                         else if (Band.band_handle(msg))
                             Band.Button1(msg);
                     }

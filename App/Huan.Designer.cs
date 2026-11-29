@@ -106,6 +106,11 @@ namespace keyupMusic4
 
             letterMenuItems2 = new ToolStripMenuItem[] { vkMenuItem1, vkMenuItem2, vkMenuItem3, vkMenuItem4 };
             contextMenuStrip1.Items.AddRange(letterMenuItems2);
+
+            var rulesMenuItem = new ToolStripMenuItem("规则配置（网页）");
+            rulesMenuItem.Name = "rulesToolStripMenuItem";
+            rulesMenuItem.Click += (s, e) => OpenRulesPage();
+            contextMenuStrip1.Items.Add(rulesMenuItem);
             // 
             // label2
             // 

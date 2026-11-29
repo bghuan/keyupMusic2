@@ -125,6 +125,10 @@ namespace keyupMusic4
         [DllImport("user32.dll")]
         public static extern IntPtr GetForegroundWindow();
 
+        /// <summary>窗口是否处于最大化状态。</summary>
+        [DllImport("user32.dll")]
+        public static extern bool IsZoomed(IntPtr hWnd);
+
         // 导入user32.dll中的GetWindowText函数
         [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
         public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
@@ -182,6 +186,7 @@ namespace keyupMusic4
         public const int WS_THICKFRAME = 0x00040000;
         public const uint SWP_FRAMECHANGED = 0x0020;
         public const uint SWP_NOMOVE = 0x0002;
+        public const uint SWP_NOZORDER = 0x0004;
         public const uint SWP_NOSIZE = 0x0001;
         public const uint SWP_NOACTIVATE = 0x0010;
         // 窗口消息常量
@@ -206,6 +211,11 @@ namespace keyupMusic4
         public static extern bool LockWorkStation();
         [DllImport("user32.dll")]
         public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
+        /// <summary>取祖先窗口。GA_ROOT=2 表示顶层根窗口。</summary>
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetAncestor(IntPtr hwnd, uint gaFlags);
+        public const uint GA_ROOT = 2;
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
         public static extern int SystemParametersInfo(int uAction, int uParam, string lpvParam, int fuWinIni);    // === Window枚举和标题 ===
         [DllImport("user32.dll")]
@@ -239,6 +249,28 @@ namespace keyupMusic4
         public const uint TOPMOST_FLAGS = SWP_NOMOVE | SWP_NOSIZE; 
         [DllImport("user32.dll")]
         public static extern bool ReleaseCapture();
+
+        // === 关闭前台窗口后把焦点交还给下一个窗口 ===
+        public const uint GW_HWNDNEXT = 2;
+        public const int WS_EX_TOOLWINDOW = 0x00000080;
+        public const int WS_EX_NOACTIVATE = 0x08000000;
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+        [DllImport("user32.dll")]
+        public static extern int GetWindowTextLength(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        public static extern bool IsWindow(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        public static extern bool IsIconic(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+        [DllImport("user32.dll")]
+        public static extern IntPtr SetFocus(IntPtr hWnd);
+        [DllImport("user32.dll")]
+        public static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab);
+        [DllImport("kernel32.dll")]
+        public static extern uint GetCurrentThreadId();
 
     }
 }

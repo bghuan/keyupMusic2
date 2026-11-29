@@ -1,4 +1,5 @@
-﻿using System.Drawing.Imaging;
+﻿using System;
+using System.Drawing.Imaging;
 using System.Text;
 using static keyupMusic4.Common;
 
@@ -11,6 +12,10 @@ namespace keyupMusic4
         public static int long_press_tick3 = 4000;
         public static bool long_press_lbutton = false;
         public static bool long_press_rbutton = false;
+        public static bool long_press_esc = false;
+
+        /// <summary>长按右键进入锁光标模式允许的最大漂移（像素）：按下后位移不超过它才算“没移动”。</summary>
+        public static int NoMoveMaxDrift = 3;
         public static void Every100msHandler()
         {
             if (Huan.handling_keys.Count == 0) return;
@@ -50,15 +55,14 @@ namespace keyupMusic4
             else if (keys == Keys.Escape)
             {
                 HideSomething();
+                //SetDesktopToBlack();
+                long_press_esc = true;
             }
 
             else if (keys == Keys.LButton)
                 long_press_lbutton = true;
             else if (keys == Keys.RButton)
-            {
                 long_press_rbutton = true;
-                if (ProcessName == Common.mhtab) press(Keys.Tab);
-            }
             else if (keys == Keys.OemPeriod)
             {
                 press(MediaStop); Native.LockWorkStation();
@@ -80,15 +84,24 @@ namespace keyupMusic4
                 if (is_steam_game()) return;
                 if (ProcessName == Common.mhtab) return;
                 play_sound_di2();
-                //Common.no_move = true;
+
+                // 只有“按下右键后没有移动位置”才进入锁光标模式：
+                // 按住右键移动（画线/拖拽）时不动光标，避免误锁。
+                var downAt = ScreenLineDrawer.Instance.RightDownPoint;
+                var curAt = Common.Position;
+                if (Math.Abs(curAt.X - downAt.X) <= NoMoveMaxDrift &&
+                    Math.Abs(curAt.Y - downAt.Y) <= NoMoveMaxDrift)
+                {
+                    Common.no_move = true;
+                }
             }
 
             if (keys == Keys.Escape)
             {
                 play_sound_di2();
-                huan._mouseKbdHook.ChangeMouseHooks();
+                huan.Invoke(() => huan._mouseKbdHook.ChangeMouseHooks());
                 // 长按 ESC：关闭壁纸自动设置开关（配合 Super+F6 重新打开）
-                WallpaperEnabled = false;
+                //WallpaperEnabled = false;
             }
             //if (keys == Keys.F3 && ProcessName == Common.mhtab)
             //{

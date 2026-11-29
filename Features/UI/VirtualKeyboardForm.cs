@@ -8,6 +8,7 @@ namespace keyupMusic4
         private static VirtualKeyboardForm _instance;
         public static VirtualKeyboardForm Instance => _instance;
         private WebView2 webView;
+        private System.Windows.Forms.Timer knobTimer;   // 定时刷新旋钮音量进度
         private string url = "http://localhost/fantasy/moon/keyboardlight.html";
         private string url2 = "C:\\Users\\bu\\Documents\\fantasy\\fantasy\\moon\\keyboardlight.html";
 
@@ -48,6 +49,14 @@ namespace keyupMusic4
         private async void VirtualKeyboardForm_Load(object sender, EventArgs e)
         {
             await webView.EnsureCoreWebView2Async(null);
+
+            // 旋钮音量进度：系统音量随时可能被旋钮或系统本身改变，定时拉取刷新
+            knobTimer = new System.Windows.Forms.Timer { Interval = 700 };
+            knobTimer.Tick += (s2, e2) =>
+            {
+                try { SetVolumeKnob(keyupMusic4.Common.GetSystemVolume()); } catch { }
+            };
+            knobTimer.Start();
 
             // 先加载本地文件
             webView.CoreWebView2.Navigate(url2);
@@ -155,7 +164,10 @@ namespace keyupMusic4
             get
             {
                 var cp = base.CreateParams;
-                cp.ExStyle |= 0x80;
+                cp.ExStyle |= 0x80;          // WS_EX_TOOLWINDOW：不进 Alt+Tab、不占任务栏
+                cp.ExStyle |= 0x08000000;    // WS_EX_NOACTIVATE：纯叠加层，永远不抢前台。
+                                             // 否则前台程序一关，Windows 会把前台交给这层全屏透明窗，
+                                             // 用户看到的就是"焦点掉到桌面"。
                 return cp;
             }
         }
@@ -178,18 +190,80 @@ namespace keyupMusic4
 
         public void TriggerKey(Keys k, bool up = false)
         {
-            Common.WriteLine("------------------------------        " + k.ToString() + up);
-            var args = new KeyEventArgs(k);
-            if (up)
-                VirtualKeyboardForm_KeyUp(this, args);
-            else
-                VirtualKeyboardForm_KeyDown(this, args);
+            // 异步投递到 UI 线程：模拟按键可能从钩子工作线程调用，绝不能在这里同步等 UI，
+            // 否则高频按键序列会被拖慢，甚至和 UI 线程上的 Invoke 互相等待。
+            try
+            {
+                var wv = webView;
+                if (wv == null || !wv.IsHandleCreated) return;
+
+                string id = KeyCodeToId(k);
+                string js = up
+                    ? $"unhighlightKeyAndNeighbors('{id}')"
+                    : $"highlightKeyAndNeighbors('{id}')";
+
+                wv.BeginInvoke(new Action(() =>
+                {
+                    try { wv.CoreWebView2?.ExecuteScriptAsync(js); } catch { }
+                }));
+            }
+            catch { }
         }// 在 C# 中调用 JS 的方法
         public void SetInitClean()
         {
             if (webView.CoreWebView2 == null) return;
             string js = $"clean();";
             webView.Invoke(new Action(() => webView.CoreWebView2.ExecuteScriptAsync(js)));
+        }
+
+        /// <summary>
+        /// 右上角媒体旋钮事件：up=音量+、down=音量-、play=播放/暂停。
+        /// 触发旋钮高亮动画，并同步最新系统音量进度。
+        /// </summary>
+        public void TriggerKnob(string dir)
+        {
+            try
+            {
+                var wv = webView;
+                if (wv == null || !wv.IsHandleCreated) return;
+
+                float vol = 0f;
+                try { vol = keyupMusic4.Common.GetSystemVolume(); } catch { }
+
+                string js = $"knobEvent('{dir}')";
+                string jsVol = "setKnobVolume(" +
+                    vol.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
+
+                wv.BeginInvoke(new Action(() =>
+                {
+                    try { wv.CoreWebView2?.ExecuteScriptAsync(js); } catch { }
+                    try { wv.CoreWebView2?.ExecuteScriptAsync(jsVol); } catch { }
+                }));
+            }
+            catch { }
+        }
+
+        /// <summary>更新旋钮音量进度（0.0 ~ 1.0）</summary>
+        public void SetVolumeKnob(float volume)
+        {
+            try
+            {
+                var wv = webView;
+                if (wv == null || !wv.IsHandleCreated || wv.CoreWebView2 == null) return;
+                string js = "setKnobVolume(" +
+                    volume.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
+                wv.BeginInvoke(new Action(() =>
+                {
+                    try { wv.CoreWebView2?.ExecuteScriptAsync(js); } catch { }
+                }));
+            }
+            catch { }
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            try { knobTimer?.Stop(); knobTimer?.Dispose(); } catch { }
+            base.OnFormClosed(e);
         }
     }
 }

@@ -12,6 +12,12 @@ namespace keyupMusic4
         double scalingFactor;
         private int diameter;
         private System.Timers.Timer timer_Every100ms;
+
+        // 拖动：用系统光标位移来定位窗口（物理像素），与页面缩放/DPI 无关
+        private bool dragging;
+        private Point dragStartCursor;
+        private Point dragStartLocation;
+        private System.Windows.Forms.Timer dragTimer;
         public MoonTime()
         {
             _instance = this;
@@ -73,6 +79,10 @@ namespace keyupMusic4
 
             if (message == "close")
                 Dispose();
+            else if (message == "dragstart")
+                StartDrag();
+            else if (message == "dragend")
+                StopDrag();
             else if (message.StartsWith("drag:"))
             {
                 string[] parts = message.Split(':');
@@ -103,6 +113,51 @@ namespace keyupMusic4
                 webView21.CoreWebView2.PostWebMessageAsString("focused");
             }
         }
+        private void StartDrag()
+        {
+            if (dragging) return;
+            dragging = true;
+            dragStartCursor = Cursor.Position;
+            dragStartLocation = Location;
+
+
+            if (dragTimer == null)
+            {
+                dragTimer = new System.Windows.Forms.Timer { Interval = 16 };
+                dragTimer.Tick += DragTick;
+            }
+            dragTimer.Start();
+        }
+
+        private void DragTick(object sender, EventArgs e)
+        {
+            if (!dragging) return;
+
+            // 鼠标已经松开（可能松在窗口外，收不到 mouseup）
+            if ((Native.GetAsyncKeyState(Keys.LButton) & 0x8000) == 0)
+            {
+                StopDrag();
+                return;
+            }
+
+            Point cursor = Cursor.Position;
+            int dx = cursor.X - dragStartCursor.X;
+            int dy = cursor.Y - dragStartCursor.Y;
+            if (dx != 0 || dy != 0)
+                Location = new Point(dragStartLocation.X + dx, dragStartLocation.Y + dy);
+        }
+
+        private void StopDrag()
+        {
+            if (!dragging) return;
+            dragging = false;
+            dragTimer?.Stop();
+
+            // 拖完把位置存下来，下次启动还在原处
+            try { Common.ConfigValue(Common.ConfigMoonTimeLocation, Location.X + "," + Location.Y); }
+            catch (Exception) { }
+        }
+
         public void Every100ms()
         {
             timer_Every100ms = new(1000);
@@ -126,7 +181,8 @@ namespace keyupMusic4
         }
         protected override void Dispose(bool disposing)
         {
-            timer_Every100ms.Stop();
+            timer_Every100ms?.Stop();
+            dragTimer?.Stop();
             if (disposing && (components != null))
             {
                 components.Dispose();

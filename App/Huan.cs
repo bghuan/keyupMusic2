@@ -1,12 +1,7 @@
 ﻿using Microsoft.Win32;
-using NAudio.Gui;
-using System;
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Reflection.Emit;
 using static keyupMusic4.Common;
-using static keyupMusic4.KeyboardMouseHook;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace keyupMusic4
 {
@@ -15,6 +10,16 @@ namespace keyupMusic4
         private static Huan _instance;
         public static Huan Instance => _instance;
 
+        /// <summary>打开规则配置网页（托盘菜单入口）。</summary>
+        public void OpenRulesPage()
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo("http://127.0.0.1:" + Socket.Port + "/rules") { UseShellExecute = true });
+            }
+            catch (Exception ex) { Log.log("打开规则配置页失败：" + ex.Message); }
+        }
+
         public bool judge_handled(KeyboardMouseHook.KeyEventArgs e)
         {
             if (e.key == Keys.LWin) return false;
@@ -22,6 +27,7 @@ namespace keyupMusic4
             if (e.key == Keys.BrowserHome) return true;
             if (e.key == Keys.Apps) return true;
 
+            if (e.key == Keys.F1 && ProcessName == cs2) return false;
             if (e.key == Keys.F1 && !isctrl()) return true;
             if (e.key == Keys.F2 && !ProcessTitle.Contains("tudio") && IsFullScreen() && ProcessName != cs2) return true;
             if (e.key == Keys.F3) return true;
@@ -46,20 +52,37 @@ namespace keyupMusic4
 
         private void KeyBoardHookProc(KeyboardMouseHook.KeyEventArgs e)
         {
+            // 出任意键盘输入就结束"连续右滑切换窗口"：松开 Alt，让选择器落定
+            //AltTabChain.CommitIfActive();
+
             if (e.key != F1) FreshProcessName2();
-            if (!(e.key == Keys.F3) && ProcessName == Common.mhtab) return;
+            //if (!(e.key == Keys.F3) && ProcessName == Common.mhtab) return;
             var handleddd = judge_handled(e);
             if (handleddd) { e.Handled = true; VirKeyState(e); }
             if (!handleddd) Native.ReleaseCapture();
             var ha = deal_handilngkey(e.key, e.Type == KeyType.Down);
 
-            if (!ha && (!is_steam_game() || (e.key == Tab && e.Type == KeyType.Up)))
+            if (!ha && (!is_steam_game() || (e.key == Tab && e.Type == KeyType.Up)) && e.key != Home || e.key == F1)
                 VirtualKeyboardForm.Instance?.TriggerKey(e.key, e.Type == KeyType.Up);
+
+            // 右上角媒体旋钮：音量+ / 音量- / 播放暂停 → 微亮键盘旋钮高亮反馈
+            if (e.Type == KeyType.Down)
+            {
+                if (e.key == Keys.VolumeUp)
+                    VirtualKeyboardForm.Instance?.TriggerKnob("up");
+                else if (e.key == Keys.VolumeDown)
+                    VirtualKeyboardForm.Instance?.TriggerKnob("down");
+                else if (e.key == Keys.MediaPlayPause)
+                    VirtualKeyboardForm.Instance?.TriggerKnob("play");
+            }
 
             Task.Run(() =>
             {
                 if (!ha)
                     print_easy_read(e);
+
+                // 配置规则优先（log\rules.json，网页可拖拽配置）：命中且需要吞键时直接返回
+                if (RuleEngine.HandleKey(e)) return;
 
                 // KeyFunc → 按键映射 → KeyUp → 抬起终止 → 头部模块（Coocaa/AirKeyboard/Super）
                 if (HookRegistry.KeyHookChainHead(e, ha)) return;
@@ -94,7 +117,8 @@ namespace keyupMusic4
                     {
                         press([LControlKey, LShiftKey, B]);
                     }
-
+                    else
+                        AllClass.quick_visiualstudio();
                 }
                 else if (Position.X == screenWidth1 && Position.Y == screenHeight1)
                 {
@@ -114,16 +138,29 @@ namespace keyupMusic4
                 }
                 else if (Position.X == screenWidth1)
                 {
-                    if (ProcessName != explorer)
-                        SetTransparency();
+                    ProcessRun(clashvergeexe);
+                    //if (ProcessName != explorer)
+                    //    SetTransparency();
                 }
-                else if (Position.Y == screenHeight1 && Position.X < 200)
+                //else if (Position.Y == screenHeight1 && Position.X < 200)
+                //{
+                //    changeClash();
+                //}
+                //else if (Position.Y == screenHeight1)
+                //{
+                //    ProcessRun(clashvergeexe);
+                //}
+                else if (ProcessName == clashverge)
                 {
                     changeClash();
                 }
-                else if (Position.Y == screenHeight1)
+                else if (ProcessName == SearchHost)
                 {
-                    ProcessRun(clashvergeexe);
+                    if (ProcessRun("osk.exe")) altab();
+                }
+                else if (ProcessName == steam)
+                {
+                    ProcessRun("C:\\Users\\bu\\Downloads\\steamtoolsss\\Fluent-Steam-Lua-1.5.2.2-loose-file\\SteamLuaManager.exe"); // 
                 }
                 else
                 {
@@ -194,6 +231,9 @@ namespace keyupMusic4
             Win = new WinClass();
 
             HookRegistry.Init(this);
+
+            // 初始化可配置规则（log\rules.json；文件不存在时写入示例规则）
+            RuleStore.EnsureLoaded();
 
             new Socket();
             new Tick(); ;
@@ -367,6 +407,7 @@ namespace keyupMusic4
         }
         public void system_sleep(bool force = false)
         {
+            if (ready_to_sleep) return; // 已经有一次在排队，别叠加
             press(Keys.MediaStop);
 
             ready_to_sleep = true;
@@ -376,8 +417,14 @@ namespace keyupMusic4
             if (!force)
             {
                 play_sound(Keys.D0);
-                sleep = player_time;
+                // 提示音长度决定延迟：夹在 0.5~5 秒，避免 0.wav 缺失时沿用上一次音频长度，按了像没反应
+                sleep = Math.Min(Math.Max(player_time, 500), 5000);
             }
+            else
+            {
+                sleep = 300;
+            }
+
             Task.Run(() =>
             {
                 Invoke(() => { label1.Text = "系统即将进入睡眠状态"; });
@@ -467,6 +514,9 @@ namespace keyupMusic4
             {
                 _mouseKbdHook.Uninstall();
             }
+            // 钩子卸载后不再有 UP 事件：无条件结算右键捕获账本并清画布，避免状态残留
+            ScreenLineDrawer.Instance.ReleaseCapture();
+            AltTabChain.Commit();   // 若“连续右滑切换窗口”还按着 Alt，这里松开，避免 Alt 卡住
         }
         private void timerMove_Tick(object sender, EventArgs e)
         {
@@ -485,7 +535,8 @@ namespace keyupMusic4
             log("system_sleep");
 
             CloseDesktopWindow();
-            press(100, 500, Return);
+            Sleep(Math.Max(tick, 300)); // 先把界面收起来，再挂起
+            system_hard_sleep();
         }
         //job no release f3 no hide no stop superlisten
         public void timer_stop()

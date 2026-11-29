@@ -19,7 +19,7 @@ namespace keyupMusic4
         public static bool ready_to_sleep = false;
 
         // —— 屏幕/指针状态 ——
-        public static Point PositionMiddle = new Point(Common.screenWidth2, Common.screenHeight2);
+        public static Point PositionMiddle = new Point(Common.screenWidth / 2, Common.screenHeight / 2);
 
         // —— 按键/通知状态 ——
         public static Keys LongPressKey;

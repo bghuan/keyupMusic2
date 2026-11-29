@@ -111,13 +111,20 @@ namespace keyupMusic4
                     foreach (var b in hidData)
                     {
                         if (b == 0xE9)
+                        {
                             WriteLine("Volume Up");
+                            VirtualKeyboardForm.Instance?.TriggerKnob("up");
+                        }
                         else if (b == 0xEA)
+                        {
                             WriteLine("Volume Down");
+                            VirtualKeyboardForm.Instance?.TriggerKnob("down");
+                        }
                         else if (b == 0xCD)
                         {
                             WriteLine("Play/Pause");
                             e.key = Keys.MediaPlayPause;
+                            VirtualKeyboardForm.Instance?.TriggerKnob("play");
                         }
                         else if (b == 0xB3)
                             WriteLine("Mute");

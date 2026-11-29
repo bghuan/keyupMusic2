@@ -19,6 +19,8 @@ namespace keyupMusic4
             , Keys.D2
             , Keys.F
             , Keys.G
+            , Keys.Z
+            , Keys.C
         };
         public static bool handling = false;
         public static bool judge_handled(KeyboardMouseHook.KeyEventArgs e)
@@ -39,8 +41,11 @@ namespace keyupMusic4
 
             switch (e.key)
             {
-                case Keys.Q:
-                    run_chrome();
+                case Keys.Z:
+                    ToggleTopMost();
+                    break;
+                case Keys.C:
+                    ThumbnailCrop.Trigger(); 
                     break;
                 case Keys.Right:
                 case Keys.Left:

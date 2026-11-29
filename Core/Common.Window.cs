@@ -69,12 +69,13 @@ namespace keyupMusic4
                    windowRect.Right >= screenWidth1 &&
                    windowRect.Bottom >= screenHeight1;
         }
-        public static List<string> FullVedioTitles = new List<string>() { "nhub", "bilibili", "多多自走棋 梦境", "vip:88", "热门视频", "mster", "抖音", };
+        public static List<string> FullVedioTitles = new List<string>() { "nhub", "bilibili", "多多自走棋 梦境", "vip:88", "视频", "mster", "抖音", };
         public static bool IsFullVedio() => (ProcessName == msedge || ProcessName == chrome) && FullVedioTitles.Where(e => ProcessTitle.Contains(e)).Count() > 0 && IsFullScreen() && !judge_color(890, 38, Color.FromArgb(27, 33, 26), 1) && !judge_color(1336, 13, Color.FromArgb(0, 0, 0), 1);
 
         public static void quick_max_chrome(Point point = new Point())
         {
-            if (!ExistProcess(PowerToysCropAndLock, true)) return;
+            // 原判断是"PowerToys 的裁剪窗在跑"，现在自建镜像窗（ThumbnailCrop）也算，两者都支持
+            if (!ExistProcess(PowerToysCropAndLock, true) && !ThumbnailCrop.AnyWindow()) return;
             if (point == new Point()) point = Position;
             if (ProcessName == chrome)
             {
@@ -210,7 +211,7 @@ namespace keyupMusic4
         {
             // 查找目标窗口的句柄
             IntPtr targetWindowHandle = GetProcessID(targetWindowTitle);
-            if (targetWindowHandle == IntPtr.Zero)
+            if (targetWindowHandle == IntPtr.Zero || !Native.IsWindow(targetWindowHandle))
             {
                 Console2.WriteLine($"未找到标题为 '{targetWindowTitle}' 的窗口。");
                 return;
@@ -224,24 +225,31 @@ namespace keyupMusic4
                 return;
             }
 
-            // 获取屏幕的矩形信息
-            RECT screenRect;
-            GetWindowRect(Native.GetDesktopWindow(), out screenRect);
-
-            // 计算窗口的宽度和高度
-            int windowWidth = windowRect.Right - windowRect.Left;
-            int windowHeight = windowRect.Bottom - windowRect.Top;
-
-            // 计算窗口在屏幕中间的位置
-            int newX = (screenWidth - windowWidth) + 12;
-            int newY = (screenHeight - windowHeight) / 2 + 1;
-            if (right) newX = screenWidth1 - 7;
-
             if (windowRect.Left == 2515 && windowRect.Top == 304)
             {
                 ShowWindow((targetWindowHandle), SW.SW_SHOWMAXIMIZED);
                 return;
             }
+
+            // 最大化/最小化状态下 MoveWindow/SetWindowPos 只改“还原矩形”，窗口本身不动，
+            // 表现就是“按了没反应/位置偏”（最小化时矩形甚至是 -32000）。先还原再读矩形。
+            if (Native.IsZoomed(targetWindowHandle) || Native.IsIconic(targetWindowHandle))
+            {
+                ShowWindow(targetWindowHandle, SW.SW_RESTORE);
+                for (int i = 0; i < 12; i++)
+                {
+                    if (!Native.IsZoomed(targetWindowHandle) && !Native.IsIconic(targetWindowHandle)) break;
+                    Sleep(30);
+                }
+                Sleep(60);
+                GetWindowRect(targetWindowHandle, out windowRect);
+            }
+
+            // 先确定最终尺寸，再算坐标。
+            // 原来是先按窗口“当前”尺寸算 x，随后又把宽高强行改成 1301x817：
+            // 窗口当前不是这个宽度时（最大化过、被手动拉过），算出来的 x 必然是偏的。
+            int windowWidth = windowRect.Right - windowRect.Left;
+            int windowHeight = windowRect.Bottom - windowRect.Top;
 
             if (targetWindowTitle == chrome)
             {
@@ -259,11 +267,32 @@ namespace keyupMusic4
                 windowHeight = 1132;
             }
 
-            // 移动窗口到屏幕中间
-            if (!MoveWindow(targetWindowHandle, newX, newY, windowWidth, windowHeight, true))
+            // 计算窗口在屏幕上的位置（公式保持原样）
+            int newX = (screenWidth - windowWidth) + 12;
+            int newY = (screenHeight - windowHeight) / 2 + 1;
+            if (right) newX = screenWidth1 - 7;
+
+            // 用 SetWindowPos（不改变层次、不激活）并在事后校验：某些窗口会拒绝一次到位的移动
+            bool moved = false;
+            for (int attempt = 0; attempt < 3; attempt++)
             {
-                Console2.WriteLine("无法移动窗口到指定位置。");
+                moved = Native.SetWindowPos(targetWindowHandle, IntPtr.Zero, newX, newY, windowWidth, windowHeight,
+                    Native.SWP_NOZORDER | Native.SWP_NOACTIVATE);
+
+                Sleep(60);
+                RECT after;
+                if (GetWindowRect(targetWindowHandle, out after) &&
+                    after.Left == newX && after.Top == newY &&
+                    after.Right - after.Left == windowWidth && after.Bottom - after.Top == windowHeight)
+                {
+                    moved = true;
+                    break;
+                }
+                moved = false;
             }
+
+            if (!moved)
+                Console2.WriteLine("无法移动窗口到指定位置。");
         }
         public static void CenterWindowOnScreen2(string targetWindowTitle, bool right = false)
         {

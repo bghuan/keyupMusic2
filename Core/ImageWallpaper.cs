@@ -1,6 +1,5 @@
 ﻿using Microsoft.VisualBasic.FileIO;
 using Microsoft.Win32;
-using Newtonsoft.Json;
 using System.Diagnostics;
 using System.Text;
 using static keyupMusic4.Native;
@@ -310,14 +309,12 @@ Directory.GetCurrentDirectory(), "image", "downloaded_images", "2");
         {
             try
             {
-                // 获取所有ID目录（按名称排序）
-                // 用户要求：只在 "1" 与 "11" 两个文件夹间切换（左右键切换，各自保留进度记忆）
-                allIds = Directory.GetDirectories(wallpapersPath)
-                        .Select(d => new { FullPath = d, FolderName = Path.GetFileName(d) })
-                        .Where(x => x.FolderName == "1" || x.FolderName == "11")
-                        .Select(x => x.FolderName)
-                        .OrderBy(name => name)
-                        .ToList();
+                // 用户要求：三个文件夹固定顺序 —— "1"、"11"、".."（父目录），左右键循环切换，各自保留进度记忆
+                allIds = new List<string>();
+                if (Directory.Exists(Path.Combine(wallpapersPath, "1"))) allIds.Add("1");
+                if (Directory.Exists(Path.Combine(wallpapersPath, "11"))) allIds.Add("11");
+                // ".." = downloaded_images 的上一级目录（其根下的图片也纳入循环，不递归子目录）
+                if (Directory.Exists(Path.GetFullPath(Path.Combine(wallpapersPath, "..")))) allIds.Add("..");
 
                 idToFilesMap = new Dictionary<string, List<string>>();
                 // 并行扫描每个ID目录下的图片文件
@@ -530,6 +527,7 @@ Directory.GetCurrentDirectory(), "image", "downloaded_images", "2");
                 return Directory.GetFiles(directory)
                     .Where(f => imageExtensions.Contains(Path.GetExtension(f).ToLower()))
                     .OrderBy(f => f)
+                    .Select(f => Path.GetFullPath(f))   // 规范化 ".." 段，壁纸 API 需要真实路径
                     .ToList();
             }
             catch (Exception ex)
@@ -566,9 +564,10 @@ Directory.GetCurrentDirectory(), "image", "downloaded_images", "2");
                 ConfigValue(ConfigCurrentId, CurrentId);
                 ConfigValue(ConfigCurrentFile, CurrentFile);
 
-                // 同步当前文件夹的独立进度记忆（1 / 11 各自保留，左右切换时恢复）
+                // 同步当前文件夹的独立进度记忆（1 / 11 / .. 各自保留，左右切换时恢复）
                 if (CurrentId == "1") ConfigValue(ConfigCurrentFile1, CurrentFile);
                 else if (CurrentId == "11") ConfigValue(ConfigCurrentFile11, CurrentFile);
+                else if (CurrentId == "..") ConfigValue(ConfigCurrentFileParent, CurrentFile);
                 if (CurrentId != null && currentFileIndex >= 0)
                     folderFileIndex[CurrentId] = currentFileIndex;
             }
@@ -578,20 +577,22 @@ Directory.GetCurrentDirectory(), "image", "downloaded_images", "2");
             }
         }
 
-        // 在 "1" 与 "11" 两个文件夹之间切换，恢复各自记忆的进度（左右键调用）
-        public static string SwitchWallpaperFolder()
+        // 在 "1" → "11" → ".." 三个文件夹间前后切换，恢复各自记忆的进度（左右键调用）
+        // step = +1 下一个（右），-1 上一个（左），首尾循环
+        public static string SwitchWallpaperFolder(int step = 1)
         {
             if (allIds.Count < 2) return GetCurrentWallpaperPath();
 
-            // 保存当前文件夹进度（SaveState 已持久化 + 内存字典）
-
-            // 切到另一个文件夹（allIds 按名称排序固定为 ["1","11"]）
-            currentIdIndex = currentIdIndex == 0 ? 1 : 0;
+            // 按方向前后移动（allIds 固定顺序 ["1","11",".."]，首尾循环）
+            if (currentIdIndex < 0) currentIdIndex = 0;
+            currentIdIndex = (currentIdIndex + step) % allIds.Count;
+            if (currentIdIndex < 0) currentIdIndex += allIds.Count;
 
             // 恢复目标文件夹记忆的进度（优先 config 持久化，其次内存字典）
             var newId = allIds[currentIdIndex];
             string cfgFile = newId == "1" ? ConfigValue(ConfigCurrentFile1)
-                          : newId == "11" ? ConfigValue(ConfigCurrentFile11) : "";
+                          : newId == "11" ? ConfigValue(ConfigCurrentFile11)
+                          : newId == ".." ? ConfigValue(ConfigCurrentFileParent) : "";
             var files = idToFilesMap[newId];
             if (files != null && files.Count > 0)
             {
@@ -640,7 +641,7 @@ Directory.GetCurrentDirectory(), "image", "downloaded_images", "2");
             var _currentPath = GetWallpaperFromRegistry();
             if (!_currentPath.Contains(keyupMusic)) return;
             if (IsDesktopFocused() || isctrl() || ProcessName == cs2) { } else return;
-            if (ali_image_success_time.AddSeconds(3) > DateTime.Now) return;
+            //if (ali_image_success_time.AddSeconds(3) > DateTime.Now) return;
             string currentPath = _currentPath;
             if (string.IsNullOrEmpty(currentPath) || !File.Exists(currentPath))
             {
