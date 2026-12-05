@@ -34,7 +34,7 @@ namespace keyupMusic4
                     /*quick_prix_image(); */break;
 
                 case Keys.OemPeriod:
-                    if (is_down(Keys.RControlKey)) { press_raw(Apps); break; }
+                    if (is_down(Keys.RControlKey)) { press(Apps); break; }
                     break;
             }
 

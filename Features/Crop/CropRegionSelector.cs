@@ -106,10 +106,37 @@ namespace keyupMusic4
         {
             base.OnShown(e);
             Activate();   // 抢到焦点，ESC 才能取消（右键取消不依赖焦点）
+            ApplyCursorClip();
+        }
+
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            // 切出去再切回来（Deactivate 里已解除限制）要重新锁上
+            ApplyCursorClip();
+        }
+
+        protected override void OnDeactivate(EventArgs e)
+        {
+            // 失去焦点就无法再框选，别把整个系统的光标继续锁着
+            CropNative.ReleaseCursorClip();
+            base.OnDeactivate(e);
+        }
+
+        /// <summary>
+        /// 框选期间把鼠标锁在目标画面内：勾到的只是目标客户区的矩形，光标物理上出不去，
+        /// 不会出现“框选夹住了但鼠标还能跑到压暗区/工具栏上”的感觉。
+        /// 目标画面以外不放行，这与 PowerToys 一致；取消用右键（画面内）或 ESC。
+        /// </summary>
+        private void ApplyCursorClip()
+        {
+            CropNative.ClipCursorTo(_targetClientScreen);
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
+            // 不管走哪条路径（框选完成/右键/ESC/异常），一定要把系统光标限制解除
+            CropNative.ReleaseCursorClip();
             IsSelecting = false;
             _backdrop?.Dispose();
             base.OnFormClosed(e);
@@ -231,12 +258,25 @@ namespace keyupMusic4
             Close();
         }
 
+        /// <summary>
+        /// 目标画面边缘的吸附距离（屏幕像素）。
+        /// 光标能到的最大坐标是 screen.Right-1 / screen.Bottom-1，从左上角拉满整个画面时
+        /// 松手只能得到 1279×719；差 1~2px 就当作已经贴到那条边，才能框出正好 1280×720。
+        /// </summary>
+        private const int EdgeSnapPx = 2;
+
         private Point ClampToTarget(Point p)
         {
             var h = _targetClientLocal;
-            return new Point(
-                Math.Min(Math.Max(p.X, h.Left), h.Right),
-                Math.Min(Math.Max(p.Y, h.Top), h.Bottom));
+            int x = Math.Min(Math.Max(p.X, h.Left), h.Right);
+            int y = Math.Min(Math.Max(p.Y, h.Top), h.Bottom);
+
+            if (Math.Abs(p.X - h.Left) <= EdgeSnapPx) x = h.Left;
+            else if (Math.Abs(p.X - h.Right) <= EdgeSnapPx) x = h.Right;
+            if (Math.Abs(p.Y - h.Top) <= EdgeSnapPx) y = h.Top;
+            else if (Math.Abs(p.Y - h.Bottom) <= EdgeSnapPx) y = h.Bottom;
+
+            return new Point(x, y);
         }
 
         private static Rectangle Normalize(Point a, Point b)

@@ -393,13 +393,46 @@ namespace keyupMusic4
         private static extern bool EnumDisplaySettings(string lpszDeviceName, int iModeNum, ref DEVMODE lpDevMode);
 
         [DllImport("user32.dll")]
+        private static extern int EnumDisplaySettingsEx(string lpszDeviceName, int iModeNum, ref DEVMODE lpDevMode, uint dwFlags);
+
+        [DllImport("user32.dll")]
         private static extern int ChangeDisplaySettings(ref DEVMODE lpDevMode, uint dwFlags);
+
+        [DllImport("user32.dll", CharSet = CharSet.Ansi)]
+        private static extern int ChangeDisplaySettingsEx(string lpszDeviceName, ref DEVMODE lpDevMode, IntPtr hwnd, uint dwflags, IntPtr lParam);
+
+        [DllImport("user32.dll", CharSet = CharSet.Ansi)]
+        private static extern bool EnumDisplayDevices(string lpDevice, uint iDevNum, ref DISPLAY_DEVICE lpDisplayDevice, uint dwFlags);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+        private struct DISPLAY_DEVICE
+        {
+            public int cb;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string DeviceName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+            public string DeviceString;
+            public int StateFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+            public string DeviceID;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+            public string DeviceKey;
+        }
+
+        private const int DISPLAY_DEVICE_ATTACHED_TO_DESKTOP = 0x01;
+        private const int DISPLAY_DEVICE_PRIMARY_DEVICE = 0x04;
 
         private const int ENUM_CURRENT_SETTINGS = -1;
         private const uint CDS_UPDATEREGISTRY = 0x01;
         private const uint CDS_TEST = 0x02;
         private const int DISP_CHANGE_SUCCESSFUL = 0;
         private const int DISP_CHANGE_BADMODE = 0x02;
+
+        // 屏幕方向：DEVMODE.dmDisplayOrientation 的取值
+        private const int DMDO_DEFAULT = 0;
+        private const int DMDO_90 = 1;
+        private const int DMDO_180 = 2;
+        private const int DMDO_270 = 3;
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
         private struct DEVMODE
@@ -428,6 +461,14 @@ namespace keyupMusic4
             public int dmPelsHeight;
             public int dmDisplayFlags;
             public int dmDisplayFrequency;
+            public int dmICMMethod;
+            public int dmICMIntent;
+            public int dmMediaType;
+            public int dmDitherType;
+            public int dmReserved1;
+            public int dmReserved2;
+            public int dmPanningWidth;
+            public int dmPanningHeight;
         }
 
         // dmFields 标志位
@@ -435,10 +476,172 @@ namespace keyupMusic4
         private const int DM_PELSHEIGHT = 0x100000;
         private const int DM_BITSPERPEL = 0x40000;
         private const int DM_DISPLAYFREQUENCY = 0x400000;
+        private const int DM_DISPLAYORIENTATION = 0x00000080;
 
         /// <summary>
-        /// 根据参数设置分辨率和刷新率
+        /// 把主屏旋转到指定角度：0 = 横向，90 / 270 = 两种纵向，180 = 倒置。
+        /// 返回是否成功，以系统回读的模式为准（不是“调用没报错”就算成功）。
         /// </summary>
-        /// <returns>是否设置成功</returns>
+        public static bool SetScreenOrientation(int degrees)
+        {
+            degrees = NormalizeAngle(degrees);
+
+            DEVMODE dm = GetCurrentDisplayMode();
+            if (dm.dmDeviceName == null) return false;
+
+            int current = AngleFromDmdo(dm.dmDisplayOrientation);
+            if (current == degrees)
+            {
+                Log.log($"SetScreenOrientation: 已经是 {degrees}°，无需切换");
+                return true;
+            }
+
+            bool curPortrait = current == 90 || current == 270;
+            bool newPortrait = degrees == 90 || degrees == 270;
+
+            // 横向与纵向互换时宽高必须对调，否则会拿到被拉伸或带黑边的模式
+            if (curPortrait != newPortrait)
+            {
+                int w = dm.dmPelsWidth;
+                dm.dmPelsWidth = dm.dmPelsHeight;
+                dm.dmPelsHeight = w;
+            }
+
+            dm.dmDisplayOrientation = DmdoFromAngle(degrees);
+            dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYORIENTATION;
+
+            // 用 0 号标志：临时生效，注销/重启自动回到原来的方向，不把转屏写死进注册表
+            int rc = ChangeDisplaySettingsEx(dm.dmDeviceName, ref dm, IntPtr.Zero, 0, IntPtr.Zero);
+            if (rc != DISP_CHANGE_SUCCESSFUL)
+            {
+                Log.log($"SetScreenOrientation({degrees}) 失败 rc={rc}" + (rc == DISP_CHANGE_BADMODE ? "（该模式不支持）" : ""));
+                return false;
+            }
+
+            // 模式切换是异步的，等一下再回读校验
+            Thread.Sleep(300);
+            DEVMODE after = GetCurrentDisplayMode();
+            int actual = AngleFromDmdo(after.dmDisplayOrientation);
+
+            RefreshScreenMetrics();
+
+            if (actual != degrees)
+            {
+                Log.log($"SetScreenOrientation({degrees}) 回读仍是 {actual}°（{after.dmPelsWidth}x{after.dmPelsHeight}）");
+                return false;
+            }
+
+            Log.log($"SetScreenOrientation: {current}° → {actual}°（{after.dmPelsWidth}x{after.dmPelsHeight}）");
+            return true;
+        }
+
+        /// <summary>
+        /// 变成纵向。reverse = false → 90°（顺时针），reverse = true → 270°（逆向纵向）。
+        /// </summary>
+        public static bool ScreenToPortrait(bool reverse = true)
+        {
+            return SetScreenOrientation(reverse ? 270 : 90);
+        }
+
+        /// <summary>还原横向（0°）。</summary>
+        public static bool ScreenToLandscape()
+        {
+            return SetScreenOrientation(0);
+        }
+
+        private static DEVMODE GetCurrentDisplayMode()
+        {
+            DEVMODE dm = new DEVMODE();
+            dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+            dm.dmDeviceName = new string('\0', 32);
+
+            string device = GetPrimaryDisplayDeviceName();
+
+            // 必须用 \\.\DISPLAYn 这类真实设备名：传 null 时 EnumDisplaySettings 返回的是
+            // 伪设备名 "CDD"，拿它去调 ChangeDisplaySettingsEx 会直接 rc=-5 (BADFLAGS)。
+            if (EnumDisplaySettingsEx(device, ENUM_CURRENT_SETTINGS, ref dm, 0) == 0)
+            {
+                if (EnumDisplaySettingsEx(null, ENUM_CURRENT_SETTINGS, ref dm, 0) == 0)
+                {
+                    Log.log("EnumDisplaySettingsEx 失败，读不到当前显示模式");
+                    dm.dmDeviceName = null;
+                    return dm;
+                }
+            }
+
+            // ChangeDisplaySettingsEx 只认参数里的设备名，这里把字段同步成真实设备名
+            dm.dmDeviceName = device;
+            return dm;
+        }
+
+        private static string GetPrimaryDisplayDeviceName()
+        {
+            string firstAttached = null;
+            for (uint i = 0; i < 16; i++)
+            {
+                DISPLAY_DEVICE dd = new DISPLAY_DEVICE();
+                dd.cb = Marshal.SizeOf(typeof(DISPLAY_DEVICE));
+                if (!EnumDisplayDevices(null, i, ref dd, 0)) break;
+
+                if ((dd.StateFlags & DISPLAY_DEVICE_ATTACHED_TO_DESKTOP) == 0) continue;
+
+                firstAttached ??= dd.DeviceName;
+                if ((dd.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0) return dd.DeviceName;
+            }
+            return firstAttached;
+        }
+
+        private static int NormalizeAngle(int degrees)
+        {
+            degrees %= 360;
+            if (degrees < 0) degrees += 360;
+            if (degrees != 90 && degrees != 180 && degrees != 270) degrees = 0;
+            return degrees;
+        }
+
+        private static int AngleFromDmdo(int dmdo)
+        {
+            switch (dmdo)
+            {
+                case DMDO_90: return 90;
+                case DMDO_180: return 180;
+                case DMDO_270: return 270;
+                default: return 0;
+            }
+        }
+
+        private static int DmdoFromAngle(int degrees)
+        {
+            switch (NormalizeAngle(degrees))
+            {
+                case 90: return DMDO_90;
+                case 180: return DMDO_180;
+                case 270: return DMDO_270;
+                default: return DMDO_DEFAULT;
+            }
+        }
+
+        /// <summary>
+        /// 旋转后重算全局屏幕尺寸缓存。这些字段是启动时算一次的静态快照，
+        /// 不刷新的话中心定位、鼠标坐标换算、贴边判定都会按旧尺寸算错。
+        /// </summary>
+        public static void RefreshScreenMetrics()
+        {
+            ScreenPrimary = Screen.PrimaryScreen.Bounds;
+            ScreenSecond = Screen.AllScreens.FirstOrDefault(scr => !scr.Primary)?.Bounds ?? Rectangle.Empty;
+
+            screenWidth = ScreenPrimary.Width;
+            screenHeight = ScreenPrimary.Height;
+            screenWidth1 = ScreenPrimary.Width - 1;
+            screenHeight1 = ScreenPrimary.Height - 1;
+
+            screen2X = ScreenSecond.X;
+            screen2Y = ScreenSecond.Y;
+            screen2Width = screen2X + ScreenSecond.Width;
+            screen2Width1 = screen2X + ScreenSecond.Width - 1;
+            screen2Height = ScreenSecond.Height + screen2Y;
+            screen2Height1 = screen2Height - 1;
+            screenHeightMax = Math.Max(screenHeight1, screen2Height1);
+        }
     }
 }

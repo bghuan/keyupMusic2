@@ -11,6 +11,8 @@ namespace keyupMusic4
 
         Dictionary<MouseMsg, DateTime> MouseMsgTime = new Dictionary<MouseMsg, DateTime>();
         static bool is_PowerToysCropAndLock_down = false;
+        // Chrome 左边缘甩屏用：记录按下时的鼠标 X，判断这次抬起是不是真在"拖窗口"
+        private int _chromeDownX = -1;
         // Shape of Dreams：鼠标最后移动时间 / 上次自动点击时间（静止1秒自动点击）
         public static DateTime ShapeLastMove = DateTime.Now;
         public static DateTime ShapeLastClick = DateTime.MinValue;
@@ -214,15 +216,6 @@ namespace keyupMusic4
                 }
                 is_PowerToysCropAndLock_down = false;
             }
-            else if (e.Msg == MouseMsg.click_r_up)
-            {
-                quick_max_chrome(e.Pos);
-                if (e.X == 0)
-                {
-                    SS().KeyPress(Keys.F);
-                    SS().MouseWhell(-120 * 9);
-                }
-            }
             else if (e.Msg == MouseMsg.move && is_PowerToysCropAndLock_down)
             {
                 IntPtr targetWindowHandle = GetProcessID(ProcessName);
@@ -238,22 +231,55 @@ namespace keyupMusic4
         private void Chrome(KeyboardMouseHook.MouseEventArgs e)
         {
             if (is_douyin()) return;
-            if (e.Msg == MouseMsg.click_up && (e.X == screenWidth1))
-                CenterWindowOnScreen(chrome, e.Y >= screenHeight / 2);
-            else if (e.Msg == MouseMsg.click_r_up && !LongPressClass.long_press_rbutton && ExistProcess(Common.PowerToysCropAndLock, true) && e.Pos == click_r_point)
+
+            // 按下的起点：用来区分"拖着窗口过来"和"就在最左边那条像素上点了一下"。
+            // 最大化 Chrome 的网页左边沿就在 x=0，点一下链接/播放器控件也会在 x=0 抬起，
+            // 不加这道判断的话会把 Chrome 直接甩出屏幕。
+            if (e.Msg == MouseMsg.click) _chromeDownX = e.X;
+
+            // Chrome 已经整块挂在屏幕左边外、只剩 7px 露在边线上时，点这条边就是"把它拉回来"：
+            // 这时按下的起点必然也是 x=0，不能再用上面那道 >=40 的判断挡（那是防最大化网页误触的）。
+            var parkedLeft = ChromeParkedOnLeft();
+
+            // 拖 Chrome 到屏幕左边缘松手 → 整块甩到左边屏幕外（只留 7px 挂在边线上）。
+            // 但那个位置通常是"镜像窗沉右边"时 Chrome 的藏身位，点它就能召回。
+            if (IsFullScreen()) return;
+            if (e.Msg == MouseMsg.click_up && e.X == 0 && parkedLeft && e.Y != screenHeight1)
+                CenterWindowOnScreen(SGetWindowTitle(), false, false, true);   // 点藏起来的左边那条边 → 整窗贴左显示
+            else if (e.Msg == MouseMsg.click_up && e.X == 0 && _chromeDownX >= 40 && e.Y != screenHeight1)
+                CenterWindowOnScreen(SGetWindowTitle(), false, true);          // 拖到左边缘松手 → 藏到左边
+            else if (e.Msg == MouseMsg.click_up && (e.X == screenWidth1))
             {
-                if (judge_color(1840, 51, Color.FromArgb(162, 37, 45)))
-                    press(Keys.F, 51);
-                quick_max_chrome(e.Pos);
+                // 拖到右边缘松手 → 藏到右边（方向跟着鼠标当时所在的那条边）。
+                // 按下点本来就在右边线上（不是从屏内拖过来的）→ 保持原来的点击语义：下半屏藏右、上半屏整窗右贴边显示。
+                if (_chromeDownX <= screenWidth1 - 40)
+                    CenterWindowOnScreen(SGetWindowTitle(), true, true);
+                else
+                    CenterWindowOnScreen(SGetWindowTitle(), e.Y >= screenHeight / 2);
             }
-            else if (e.Msg == MouseMsg.click_r_up && e.Y < 200 && (ProcessTitle.Contains("荔枝") && ProcessTitle.Contains("详情")))
+            //else if (e.Msg == MouseMsg.click_r_up && e.Y < 200 && (ProcessTitle.Contains("荔枝") && ProcessTitle.Contains("详情")))
+            //{
+            //    var pos = Position;
+            //    mouse_move_to(80, 80, 10);
+            //    mouse_click(500);
+            //    press(Enter);
+            //    mouse_move(pos, 10);
+            //}
+        }
+
+        /// <summary>
+        /// Chrome 是不是已经"挂在屏幕左边外"（整块挪出屏幕，只留右边缘 7px 在屏内）。
+        /// 用来区分"点到了挂在屏外的那条边"（应该召回）和"最大化网页里点到 x=0 的控件"（不该动窗口）。
+        /// </summary>
+        private static bool ChromeParkedOnLeft()
+        {
+            try
             {
-                var pos = Position;
-                mouse_move_to(80, 80, 10);
-                mouse_click(500);
-                press(Enter);
-                mouse_move(pos, 10);
+                var h = SGetWindowTitle();
+                Native.RECT r;
+                return h != IntPtr.Zero && Native.GetWindowRect(h, out r) && r.Left < -10;
             }
+            catch { return false; }
         }
 
         public static void wheelleftright(KeyboardMouseHook.MouseEventArgs e)

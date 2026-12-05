@@ -82,6 +82,8 @@ namespace keyupMusic4
                         change_file_last(false);
                         break;
                     case Keys.A:
+                        // F3+A：开/关 手柄→键鼠映射（映射实现见 Input\Gamepad\GamepadMapper.cs）
+                        GamepadMapper.Toggle();
                         break;
                     case Keys.S:
                         MoveSmallFilesRecursive();
@@ -107,6 +109,7 @@ namespace keyupMusic4
                         }
                         break;
                     case Keys.H:
+                        ToggleChromeUi();
                         break;
                     case Keys.J:
                         MoonTime.Instance.ChangeColor();
@@ -215,18 +218,20 @@ namespace keyupMusic4
                         break;
 
                     case Keys.Left:
-                        press(Keys.MediaPreviousTrack);
+                        //press(Keys.MediaPreviousTrack);
+                        ScreenToPortrait();
                         break;
                     case Keys.Right:
-                        press(Keys.MediaNextTrack);
+                        //press(Keys.MediaNextTrack);
                         break;
                     case Keys.Down:
-                        press(Keys.VolumeDown, 2, 10);
-                        catched = false;
+                        //press(Keys.VolumeDown, 2, 10);
+                        //catched = false;
+                        ScreenToLandscape();
                         break;
                     case Keys.Up:
-                        press(Keys.VolumeUp, 2, 10);
-                        catched = false;
+                        //press(Keys.VolumeUp, 2, 10);
+                        //catched = false;
                         break;
                     case Keys.Enter:
                         press(MediaPlayPause);
@@ -261,6 +266,9 @@ namespace keyupMusic4
                         break;
                     case Keys.D3:
                         RestartProcess(cloudmusic, cloudmusicexe);
+                        break;
+                    case Keys.D4:
+                        RestartProcess(gcc, gccexe);
                         break;
                     case Keys.D5:
                         RestartProcess(TwinkleTray, TwinkleTrayexe);

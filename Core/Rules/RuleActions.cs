@@ -151,6 +151,7 @@ namespace keyupMusic4
                 case "screenshot2": Common.copy_secoed_screen(); break;
                 case "copycolor": SuperClass.get_point_color(); break;
                 case "hidesomething": Common.HideSomething(); break;
+                case "chromeui": Common.ToggleChromeUi(); break;
                 case "desktopblack": Common.SetDesktopToBlack(); break;
                 case "volumeup": Common.press(Keys.VolumeUp); break;
                 case "volumedown": Common.press(Keys.VolumeDown); break;

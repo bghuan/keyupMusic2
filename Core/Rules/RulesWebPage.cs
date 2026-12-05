@@ -168,6 +168,7 @@ const CATALOG = {
     {key:'wind', label:'Win+D', tpl:{Kind:'builtin',Value:'wind'}},
     {key:'screenshot', label:'截图到剪贴板', tpl:{Kind:'builtin',Value:'screenshot'}},
     {key:'copycolor', label:'取色', tpl:{Kind:'builtin',Value:'copycolor'}},
+    {key:'chromeui', label:'Chrome 界面隐藏/显示', tpl:{Kind:'builtin',Value:'chromeui'}},
     {key:'lock', label:'锁屏', tpl:{Kind:'builtin',Value:'lock'}}
   ],
   condition: [

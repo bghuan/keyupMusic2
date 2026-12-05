@@ -152,10 +152,8 @@ namespace keyupMusic4
             if (!dragging) return;
             dragging = false;
             dragTimer?.Stop();
-
-            // 拖完把位置存下来，下次启动还在原处
-            try { Common.ConfigValue(Common.ConfigMoonTimeLocation, Location.X + "," + Location.Y); }
-            catch (Exception) { }
+            // 拖动结束不再自动保存窗口位置（原来每拖一次就写一次配置）
+            // 需要记住位置时，页面内按 S 走 "location" 消息手动保存
         }
 
         public void Every100ms()

@@ -115,6 +115,24 @@ namespace keyupMusic4
             public int Bottom;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        public struct POINT
+        {
+            public int X;
+            public int Y;
+        }
+
+        [DllImport("user32.dll")]
+        public static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+
+        [DllImport("user32.dll")]
+        public static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+
+        public delegate bool EnumChildWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+        [DllImport("user32.dll")]
+        public static extern bool EnumChildWindows(IntPtr hWndParent, EnumChildWindowsProc lpEnumFunc, IntPtr lParam);
+
         // Constants for GetSystemMetrics  
         public const int SM_CXSCREEN = 0;
         public const int SM_CYSCREEN = 1;
@@ -185,6 +203,7 @@ namespace keyupMusic4
         public const int WS_BORDER = 0x00800000;
         public const int WS_THICKFRAME = 0x00040000;
         public const uint SWP_FRAMECHANGED = 0x0020;
+        public const uint SWP_NOREDRAW = 0x0008;
         public const uint SWP_NOMOVE = 0x0002;
         public const uint SWP_NOZORDER = 0x0004;
         public const uint SWP_NOSIZE = 0x0001;

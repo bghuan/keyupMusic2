@@ -17,7 +17,6 @@ namespace keyupMusic4
         }
         IntPtr last_hwnd = IntPtr.Zero;
         DateTime last_read_time = DateTime.MinValue;
-        Point click_r_point = new Point();
         // 鼠标移动时刷新窗口信息（限频 200ms + hwnd 缓存，避免高频进程查询）
         private void refresh_point_info(KeyboardMouseHook.MouseEventArgs e)
         {

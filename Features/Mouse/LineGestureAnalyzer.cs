@@ -24,6 +24,8 @@ namespace keyupMusic4
         public const double CloseRatio = 0.2;           // 首尾距离占路径长度的最大比例（视为闭合）
         public const int CircleMinSize = 40;            // 闭环包围盒最小宽/高（像素）
         public const double CircleMinAngle = 270;       // 轨迹相对质心的角度覆盖最小值（度）
+        public const double MaxCircleAspect = 1.8;      // 圆圈的包围盒长宽比上限（再扁就不是圆，是“去又回”）
+        public const double MaxCircleRadiusVariation = 0.35; // 到质心距离的波动上限（相对标准差）
 
         /// <summary>判断轨迹整体方向（上/下/左/右）。按首尾位移主轴判断；首尾太近视为无效。</summary>
         public static Direction GetDirection(List<Point> points)
@@ -63,6 +65,15 @@ namespace keyupMusic4
             var rect = BoundingBox(points);
             if (rect.Width < CircleMinSize || rect.Height < CircleMinSize) return false;
 
+            // 长宽比要接近 1：手画的圆是方的。右→（折返处划一小段弧）→左 这种“去又回”
+            // 包围盒是 300×40 那种瘦长条，角度覆盖却够 270°，以前会被误判成圆圈。
+            double aspect = (double)rect.Width / rect.Height;
+            if (aspect > MaxCircleAspect || aspect < 1.0 / MaxCircleAspect) return false;
+
+            // 到质心的距离要差不多：圆的每个点到圆心都差不多远；
+            // “去一段再原路折回来”的轨迹离质心时远时近，radius 波动很大，不该算圆。
+            if (RadiusVariation(points) > MaxCircleRadiusVariation) return false;
+
             // 轨迹相对质心的角度覆盖 ≥ 270°（真绕了一圈）
             return AngleCoverage(points) >= CircleMinAngle;
         }
@@ -88,6 +99,30 @@ namespace keyupMusic4
                 if (p.Y > maxY) maxY = p.Y;
             }
             return Rectangle.FromLTRB(minX, minY, maxX, maxY);
+        }
+
+        /// <summary>轨迹各点到质心距离的相对标准差（0 = 完美圆，越大越不像圆）。</summary>
+        public static double RadiusVariation(List<Point> points)
+        {
+            if (points == null || points.Count == 0) return 1;
+
+            double cx = 0, cy = 0;
+            foreach (var p in points) { cx += p.X; cy += p.Y; }
+            cx /= points.Count;
+            cy /= points.Count;
+
+            var radii = new List<double>(points.Count);
+            foreach (var p in points) radii.Add(Distance(p, new Point((int)cx, (int)cy)));
+
+            double mean = 0;
+            foreach (var r in radii) mean += r;
+            mean /= radii.Count;
+            if (mean < 1) return 1;
+
+            double variance = 0;
+            foreach (var r in radii) variance += (r - mean) * (r - mean);
+            variance /= radii.Count;
+            return Math.Sqrt(variance) / mean;
         }
 
         /// <summary>轨迹点相对质心的极角覆盖范围（0~360°，度量轨迹是否绕了一圈）。</summary>

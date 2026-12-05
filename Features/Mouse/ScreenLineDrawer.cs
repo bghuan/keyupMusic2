@@ -38,6 +38,13 @@ namespace keyupMusic4
         private bool _captured;      // 已吞下右键 DOWN，等待 UP 结算
         private bool _gesture;       // 已越过起始阈值，画线手势成立
 
+        /// <summary>
+        /// 本次右键按下时光标下是本程序自己的窗口（裁剪镜像窗、主界面、微亮键盘…），
+        /// 整次右键（按下/移动/抬起）一律不参与画线手势，交还给窗口自己用。
+        /// 只在 RIGHT DOWN 时算一次，之后的事件直接复用，避免每帧查窗口。
+        /// </summary>
+        private bool _ownWindowDown;
+
         // 画线手势的锁：点集 / 捕获账本 / 画布的读写都在它下面串行（钩子线程与各定时器共用）
         private readonly object _gestureLock = new object();
 
@@ -143,6 +150,19 @@ namespace keyupMusic4
             // F3+Z 框选进行中不参与右键画线：右键在框选里是"取消"，否则会顺手画一条线/触发手势
             if (is_steam_game()) return;
             if (CropRegionSelector.IsSelecting) return;
+
+            // 光标下的窗口是本程序自己的（裁剪镜像窗、主界面、微亮键盘…）→ 这次右键归窗口自己用：
+            // 裁剪镜像窗靠右键平移取景框，不能让画线吞掉按下。
+            // 不能再用“前台进程 == 本程序”判断：裁剪窗是无边框置顶窗，焦点常留在 Chrome/任务栏上，
+            // 那样会在裁剪窗上照常画线（拖动被打断），反过来在自己窗口有焦点时又误伤别处的画线。
+            if (e.Msg == MouseMsg.click_r)
+                _ownWindowDown = IsOwnWindowAt(e.X, e.Y);
+            if (_ownWindowDown)
+            {
+                // 正常情况这里早已复位；只有上一次接管的 UP 丢失才会残留，顺手清掉，绝不把系统留在按下态
+                if (_captured) ResetCapture();
+                return;
+            }
 
             if (is_down(LButton) || is_down(LControlKey)) return;
             var p = new Point(e.X, e.Y);
@@ -418,6 +438,8 @@ namespace keyupMusic4
             _edgeZone = EdgeZone.None;
             _edgeStepsApplied = 0;
             _edgeMoved = false;
+            // _ownWindowDown 不在这里清：它只在每次 RIGHT DOWN 时重算，
+            // 若在这里清掉，跳过分支里的 ResetCapture 会把“本次右键归窗口”的状态弄丢。
         }
 
         /// <summary>
@@ -494,6 +516,31 @@ namespace keyupMusic4
         }
 
         /// <summary>当前进程是否在排除名单内（这些程序不接管右键，保留右键按住/拖拽语义）。</summary>
+        /// <summary>
+        /// 光标处的窗口是否属于本进程（裁剪镜像窗、主界面、微亮键盘等都是自己的窗口）。
+        /// 只看几何位置、不看前台是谁，所以裁剪窗“没有焦点”时同样成立。
+        /// 手势画布本身也是本进程的分层窗口，但它带 WS_EX_TRANSPARENT，WindowFromPoint 会跳过它。
+        /// </summary>
+        private static bool IsOwnWindowAt(int x, int y)
+        {
+            try
+            {
+                var hwnd = Native.WindowFromPoint(new Point(x, y));
+                if (hwnd == IntPtr.Zero) return false;
+
+                hwnd = Native.GetAncestor(hwnd, Native.GA_ROOT);   // 子控件归到顶层窗口再判
+                if (hwnd == IntPtr.Zero) return false;
+
+                uint pid;
+                Native.GetWindowThreadProcessId(hwnd, out pid);
+                return pid == (uint)Environment.ProcessId;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         private bool IsExcludedProcess()
         {
             try
@@ -569,6 +616,10 @@ namespace keyupMusic4
         private AutoResetEvent _ready = new AutoResetEvent(false);
         private Exception _initError;
 
+        /// <summary>置顶看门狗间隔：内容显示期间每隔这么久把自己重新压到所有置顶窗口之上。</summary>
+        private const int TopmostWatchdogMs = 400;
+        private long _lastTopmostTick;
+
         public bool Started { get; private set; }
 
         public void Start()
@@ -632,6 +683,10 @@ namespace keyupMusic4
                     _graphics.CompositingMode = CompositingMode.SourceCopy;
 
                     LineNative.ShowWindow(_hwnd, LineNative.SW_SHOWNOACTIVATE);
+                    RaiseTopmost();
+                    // 看门狗：别的置顶窗口（任务栏、其它 overlay）后弹出会盖在自己上面，
+                    // 只靠初始 WS_EX_TOPMOST 不够，定时重新插到置顶队列最前。
+                    LineNative.SetTimer(_hwnd, (IntPtr)1, (uint)TopmostWatchdogMs, IntPtr.Zero);
                     _ready.Set();
 
                     LineNative.MSG msg;
@@ -688,11 +743,26 @@ namespace keyupMusic4
                     AlphaFormat = LineNative.AC_SRC_ALPHA
                 };
                 LineNative.UpdateLayeredWindow(_hwnd, screenDc, ref dst, ref size, _memDc, ref src, 0, ref blend, LineNative.ULW_ALPHA);
+
+                // 画的过程中（鼠标移动很密）也顺便提一下层级，节流 120ms 防止过于频繁
+                if (Environment.TickCount64 - _lastTopmostTick > 120) RaiseTopmost();
             }
             finally
             {
                 LineNative.ReleaseDC(IntPtr.Zero, screenDc);
             }
+        }
+
+        /// <summary>
+        /// 重新插到所有置顶窗口的最前面（HWND_TOPMOST + 不移动/不改尺寸/不抢焦点）。
+        /// 置顶窗口之间仍有先后顺序，后弹出的置顶窗口会盖住先前的，所以需要反复调用。
+        /// </summary>
+        public void RaiseTopmost()
+        {
+            if (_hwnd == IntPtr.Zero) return;
+            LineNative.SetWindowPos(_hwnd, LineNative.HWND_TOPMOST, 0, 0, 0, 0,
+                LineNative.SWP_NOMOVE | LineNative.SWP_NOSIZE | LineNative.SWP_NOACTIVATE | LineNative.SWP_NOOWNERZORDER);
+            _lastTopmostTick = Environment.TickCount64;
         }
 
         private IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
@@ -703,7 +773,11 @@ namespace keyupMusic4
                     LineNative.DestroyWindow(hWnd);
                     return IntPtr.Zero;
                 case LineNative.WM_DESTROY:
+                    LineNative.KillTimer(hWnd, (IntPtr)1);
                     LineNative.PostQuitMessage(0);
+                    return IntPtr.Zero;
+                case LineNative.WM_TIMER:
+                    RaiseTopmost();
                     return IntPtr.Zero;
                 default:
                     return LineNative.DefWindowProc(hWnd, msg, wParam, lParam);
@@ -743,6 +817,7 @@ namespace keyupMusic4
         internal const uint WM_RBUTTONDOWN = 0x0204;
         internal const uint WM_RBUTTONUP = 0x0205;
         internal const uint WM_MOUSEMOVE = 0x0200;
+        internal const uint WM_TIMER = 0x0113;
         internal const uint WM_CLOSE = 0x0010;
         internal const uint WM_DESTROY = 0x0002;
         internal const uint WM_QUIT = 0x0012;
@@ -755,6 +830,12 @@ namespace keyupMusic4
         internal const int WS_EX_NOACTIVATE = 0x08000000;
 
         internal const int SW_SHOWNOACTIVATE = 4;
+
+        internal static readonly IntPtr HWND_TOPMOST = new IntPtr(-1);
+        internal const uint SWP_NOSIZE = 0x0001;
+        internal const uint SWP_NOMOVE = 0x0002;
+        internal const uint SWP_NOACTIVATE = 0x0010;
+        internal const uint SWP_NOOWNERZORDER = 0x0200;
 
         internal const int SM_XVIRTUALSCREEN = 76;
         internal const int SM_YVIRTUALSCREEN = 77;
@@ -846,6 +927,15 @@ namespace keyupMusic4
 
         [DllImport("user32.dll")]
         internal static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        internal static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        internal static extern IntPtr SetTimer(IntPtr hWnd, IntPtr nIDEvent, uint uElapse, IntPtr lpTimerFunc);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        internal static extern bool KillTimer(IntPtr hWnd, IntPtr uIDEvent);
 
         [DllImport("user32.dll")]
         internal static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);

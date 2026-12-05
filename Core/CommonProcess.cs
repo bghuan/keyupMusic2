@@ -254,7 +254,7 @@ namespace keyupMusic4
         }
         public static bool is_steam_game()
         {
-            return ProcessPath != null && ProcessPath.Contains(steam2) && ProcessName != steam;
+            return ProcessPath != null && ProcessPath.Contains(steam2) && ProcessName != steam && ProcessName != LosslessScaling;
         }
 
         public static ConcurrentDictionary<IntPtr, ProcessWrapper> ProcessMap = new ConcurrentDictionary<IntPtr, ProcessWrapper>();
@@ -397,11 +397,17 @@ namespace keyupMusic4
         {
             string targetClassName = window;
             IntPtr hWnd = GetProcessID(targetClassName);
+            if (hWnd == IntPtr.Zero) return false;
+
             string title = GetWindowTitle(hWnd);
             string name = ExtractStreamerName(title);
-            title = name;
-            bool result = SetWindowText(hWnd, title);
-            return result;
+
+            // 取不到名字就原样不动。以前这里不管三七二十一就 SetWindowText，
+            // ExtractStreamerName 返回空（比如标题里有三个以上汉字、或者根本没有"主播"）
+            // 时就把 Chrome 的标题写成 "" —— 就是"标题被清空"的来源。
+            if (string.IsNullOrWhiteSpace(name) || name == title) return false;
+
+            return SetWindowText(hWnd, name);
         }
         public static bool SetWindowTitle3(string window)
         {
@@ -415,6 +421,12 @@ namespace keyupMusic4
                 title = title.Substring(0, title.IndexOf("-") - 1);
             bool result = SetWindowText(hWnd, title);
             return result;
+        }
+        public static IntPtr SGetWindowTitle()
+        {
+            // 只取前台窗口句柄。这里以前会顺手 SetWindowText(hWnd, "")，
+            // 于是"拖 Chrome 到屏幕左右边缘松手"这条手势每次都把 Chrome 标题清空 —— 已去掉。
+            return GetForegroundWindow();
         }
         public static bool SetWindowTitle()
         {
@@ -736,7 +748,7 @@ namespace keyupMusic4
         {
             //SetWindowTitle3(Common.devenv);
             //SetWindowTitle3(Common.VSCode);
-            //SetWindowTitle2(Common.chrome);
+            SetWindowTitle2(Common.chrome);
             //SetWindowTitle(Common.PowerToysCropAndLock, "");
         }
         public static bool IsDesktopFocused()

@@ -21,8 +21,8 @@ namespace keyupMusic4
             //timer1000ms.Elapsed += (s, e) => Every1000ms();
             //timer1000ms.Start();
 
-            //timer8000ms.Elapsed += (s, e) => Every8000ms();
-            //timer8000ms.Start();
+            timer8000ms.Elapsed += (s, e) => Every8000ms();
+            timer8000ms.Start();
 
         }
 
@@ -103,22 +103,22 @@ namespace keyupMusic4
 
         private void Every8000ms()
         {
-            if (ProcessName == cs2)
-            {
-                if (ExistProcess(wemeetapp, true)) return;
-                if (ExistProcess(LosslessScaling)) CloseProcess(LosslessScaling);
-                if (GetPointName() != cs2) return;
-                if (!is_ctrl() && !is_down(Keys.LWin) && PositionMiddle == Position)
-                    press(Keys.F1);
-                if (Position != PositionMiddle)
-                    PositionMiddle = Position;
-            }
-            else if (gcc_restart)
-            {
-                CloseProcessFoce(gcc);
-                ProcessRun(gccexe);
-                gcc_restart = false;
-            }
+            //if (ProcessName == cs2)
+            //{
+            //    if (ExistProcess(wemeetapp, true)) return;
+            //    if (ExistProcess(LosslessScaling)) CloseProcess(LosslessScaling);
+            //    if (GetPointName() != cs2) return;
+            //    if (!is_ctrl() && !is_down(Keys.LWin) && PositionMiddle == Position)
+            //        press(Keys.F1);
+            //    if (Position != PositionMiddle)
+            //        PositionMiddle = Position;
+            //}
+            //else if (gcc_restart)
+            //{
+            //    CloseProcessFoce(gcc);
+            //    ProcessRun(gccexe);
+            //    gcc_restart = false;
+            //}
             bland_title();
             Console2.WriteLine($"Tick");
         }

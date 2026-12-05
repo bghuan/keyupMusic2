@@ -166,7 +166,7 @@ namespace keyupMusic4
         }
         public static void neinei()
         {
-            if (!IsAnyAudioPlaying() && GetSystemVolume() > 0.3) SetSystemVolume(0.3f);
+            if (IsAnyAudioPlaying() && GetSystemVolume() > 0.2) SetSystemVolume(0.2f);
         }
 
     }

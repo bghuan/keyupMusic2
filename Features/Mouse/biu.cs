@@ -23,6 +23,7 @@ namespace keyupMusic4
             {
                 if (is_lbutton()) return false;
                 if (e.X == screenWidth1) return true;
+                if (e.Y == 0) return true;
                 if (is_douyin()) return true;
                 if (IsFullScreen() && e.Y == screenHeight1) return true;
                 if (GetPointName() == Common.mhmain && ProcessName == Common.mhtab) return true;
@@ -143,8 +144,6 @@ namespace keyupMusic4
                 press(e.data > 0 ? VolumeDown : VolumeUp);
             else if ((e.Msg == MouseMsg.click_r || e.Msg == MouseMsg.click) && Common.no_move)
                 Common.no_move = false;
-            else if (e.Msg == MouseMsg.click_r)
-                click_r_point = e.Pos;
             else if (e.Msg == MouseMsg.click_up && LongPressClass.long_press_lbutton)
                 LongPressClass.long_press_lbutton = false;
             else if (e.Msg == MouseMsg.click_r_up && LongPressClass.long_press_rbutton)

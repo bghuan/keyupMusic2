@@ -107,11 +107,17 @@ namespace keyupMusic4
             {
                 start_catch_time = DateTime.Now;
                 string[] list_f1 = [clashverge,];
+
+                // 贴边/贴角的判定带。以前是 Position.X == 0 / == screenWidth1 这种精确到像素的比较，
+                // 鼠标实际很难正好停在绝对坐标上（尤其开了指针加速或有缩放的机器），经常"按了没反应"。
+                // 现在改成一条 EdgeBand 像素宽的带子，落在带内就算命中这一边；角落判定排在各边前面。
+                var (atLeft, atRight, atTop, atBottom) = EdgeHits(Position);
+
                 if (ProcessName == Common.mhtab && GetPointName() == Common.mhtab)
                 {
                     LossScale();
                 }
-                else if (Position.X == 0 && Position.Y == 0)
+                else if (atLeft && atTop)
                 {
                     if (ProcessName == devenv)
                     {
@@ -120,23 +126,23 @@ namespace keyupMusic4
                     else
                         AllClass.quick_visiualstudio();
                 }
-                else if (Position.X == screenWidth1 && Position.Y == screenHeight1)
+                else if (atRight && atBottom)
                 {
                     {
                         press(MediaStop); Native.LockWorkStation();
                     }
                 }
-                else if (Position.X == 0)
+                else if (atLeft)
                 {
                     string executablePath = Process.GetCurrentProcess().MainModule.FileName;
                     Process.Start(executablePath);
                     Environment.Exit(0);
                 }
-                else if (Position.Y == 0)
+                else if (atTop)
                 {
                     LossScale();
                 }
-                else if (Position.X == screenWidth1)
+                else if (atRight)
                 {
                     ProcessRun(clashvergeexe);
                     //if (ProcessName != explorer)
@@ -177,6 +183,21 @@ namespace keyupMusic4
             {
                 system_hard_sleep();
             }
+        }
+
+        /// <summary>贴边/贴角判定带的宽度（像素）。想更宽松就调大，想更严格就调小。</summary>
+        public const int EdgeBand = 12;
+
+        /// <summary>
+        /// 判断一个屏幕坐标是否贴住主屏的某条边（left/right/top/bottom）。
+        /// 两条边同时为真就是那个角。坐标原点按主屏左上角算，和 Cursor.Position 一致。
+        /// </summary>
+        public static (bool left, bool right, bool top, bool bottom) EdgeHits(Point pt)
+        {
+            return (pt.X <= EdgeBand,
+                    pt.X >= screenWidth1 - EdgeBand,
+                    pt.Y <= EdgeBand,
+                    pt.Y >= screenHeight1 - EdgeBand);
         }
 
 
@@ -239,9 +260,13 @@ namespace keyupMusic4
             new Tick(); ;
             Opencv = new OpencvReceive();
             new KeyFunc2().init();
+
+            // 手柄 → 键鼠映射（F3+A 开关），常驻后台轮询 XInput
+            GamepadMapper.Start();
         }
         protected override void Dispose(bool disposing)
         {
+            GamepadMapper.Stop();
             stopListen();
             if (Socket.listener != null && Socket.listener.Server.IsBound)
             {
@@ -361,6 +386,12 @@ namespace keyupMusic4
             {
                 FreshProcessName2();
             }, 100);
+
+            // 重启恢复：上次留下的裁剪镜像窗摆回来（源窗口还在、句柄没被复用就恢复）
+            TaskRun(() =>
+            {
+                Invoke(() => ThumbnailCrop.RestoreSaved());
+            }, 300);
 
             if (ConfigValue(ConfigFormShow) == "0")
                 TaskRun(() => { Invoke(() => SetVisibleCore(false)); }, 110);

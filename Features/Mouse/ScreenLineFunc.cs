@@ -35,9 +35,32 @@ namespace keyupMusic4
                 return;
             }
 
-            // 两段组合 / 长按：只认规则，没有内置动作
+            // 两段组合 / 长按：先看有没有内置组合动作，没有就什么都不做（规则仍是更高优先级）
             var dir = ParseDirection(gesture);
-            if (dir == LineGestureAnalyzer.Direction.None) return;
+            if (dir == LineGestureAnalyzer.Direction.None)
+            {
+                switch (gesture)
+                {
+                    case "UpLeft":
+                        ThumbnailCrop.Trigger();
+                        break;
+                    case "LeftRight":
+                        // 识别层已把“左→右”归一成 RightLeft（见 LineGesturePattern.Analyze），
+                        // 这里保留着，将来若要区分起手方向直接去掉归一即可。
+                        press([LControlKey, LShiftKey, Keys.T]);
+                        break;
+                    case "RightLeft":
+                        press([LControlKey, Keys.T]);
+                        break;
+                        //case "UpDown":
+                        //    ToggleTopMost();
+                        //    break;
+                        // 其余组合按同样格式往下加，例如：
+                        // case "UpRight": UpRight(); break;
+                        // case "UpDown":  UpDown();  break;
+                }
+                return;
+            }
 
             Task.Run(() =>
             {
@@ -49,22 +72,22 @@ namespace keyupMusic4
 
                     switch (dir)
                     {
-                        case LineGestureAnalyzer.Direction.Right:
-                            //AltTabChain.Step(false);    // 连续右滑：Alt+Tab，第 2 次起每次再补 1 个 Tab
-                            altab();
-                            break;
                         case LineGestureAnalyzer.Direction.Left:
-                            //AltTabChain.Step(true);     // 左滑：在同一个选择器里反向退一格
-                            //altshiftab();
+                            if (Position.X == 0) { ScreenToPortrait(); break; }
                             down_press(Keys.LMenu);
                             down_press(Keys.Tab);
                             up_press(Keys.Tab);
+                            break;
+                        case LineGestureAnalyzer.Direction.Right:
+                            if (Position.X == screenWidth1) { ScreenToLandscape(); break; }
+                            altab();
                             break;
                         case LineGestureAnalyzer.Direction.Down:
                             if (Position.Y == screenHeight1) { press([LWin, Keys.D]); break; }
                             press([LControlKey, Keys.W]);
                             break;
                         case LineGestureAnalyzer.Direction.Up:
+                            if (Position.Y == 0) { ToggleTopMost(); break; }
                             if (ProcessName == chrome) { press(M); break; }
                             if (ProcessName == mhtab) { press(Tab); break; }
                             QuickMaxMin();
@@ -75,12 +98,15 @@ namespace keyupMusic4
             });
         }
 
-        /// <summary>旧调用点兼容：方向枚举转手势名。</summary>
-        private void ExecuteGestureAction(LineGestureAnalyzer.Direction dir)
+        /// <summary>
+        /// 两段组合手势的内置动作入口（"UpLeft"、"UpRight"、"UpDown"……共 16 种）。
+        /// 规则命中时不会走到这里；这里只在“规则没配”时兜底。
+        /// 加一个新动作 = 加一行 case + 在下面写一个同名方法，别把按键模拟写在钩子线程里。
+        /// </summary>
+        private void ExecuteComboAction(string gesture)
         {
-            ExecuteGestureAction(dir.ToString());
-        }
 
+        }
         /// <summary>手势名 → 四方向单段；两段组合与 "Hold" 返回 None（它们只走规则）。</summary>
         private static LineGestureAnalyzer.Direction ParseDirection(string gesture)
         {
